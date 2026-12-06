@@ -7,6 +7,8 @@ export class Room extends EventEmitter {
   constructor() {
     super();
     this.peers = new Map(); // id -> { id, name, host, conn }
+    this.announced = false;
+    this.status = null;
   }
 
   static newCode() {
@@ -49,13 +51,17 @@ export class Room extends EventEmitter {
     this.swarm.on("connection", (conn, info) => this.#onConnection(conn, info));
 
     const discovery = this.swarm.join(topic, { server: true, client: true });
-    await discovery.flushed();
-    console.log("[room] annoncée sur la DHT");
     this.#emitPeers();
+    discovery.flushed().then(() => {
+      console.log("[room] annoncée sur la DHT");
+      this.announced = true;
+      this.#updateStatus();
+    });
   }
 
   #onConnection(conn, info) {
     const id = info.publicKey.toString("hex");
+    console.log("[conn] ouverte avec", id.slice(0, 8));
     const peer = { id, name: id.slice(0, 6), host: false, conn };
     this.peers.set(id, peer);
 
@@ -72,7 +78,6 @@ export class Room extends EventEmitter {
         } catch {}
       }
     });
-    console.log("[conn] ouverte avec", id.slice(0, 8));
     conn.on("error", (e) => console.log("[conn] erreur:", e.message));
     conn.on("close", () => {
       this.peers.delete(id);
@@ -107,7 +112,20 @@ export class Room extends EventEmitter {
     this.emit("chat", { from: this.name, text });
   }
 
+  #updateStatus() {
+    const status =
+      this.peers.size > 0
+        ? "ready"
+        : this.announced
+          ? "searching"
+          : "connecting";
+    if (status === this.status) return;
+    this.status = status;
+    this.emit("status", status);
+  }
+
   #emitPeers() {
+    this.#updateStatus();
     const list = [
       { id: this.myId, name: this.name + " (moi)", host: this.host },
       ...[...this.peers.values()].map(({ id, name, host }) => ({

@@ -24,6 +24,7 @@ async function start(code, name, host) {
   room = new Room();
   room.on("peers", (list) => win.webContents.send("room:peers", list));
   room.on("chat", (m) => win.webContents.send("room:chat", m));
+  room.on("status", (s) => win.webContents.send("room:status", s));
   await room.join(code, name, host);
 }
 

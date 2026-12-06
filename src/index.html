@@ -7,6 +7,29 @@
       content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'"
     />
     <title>WatchParty</title>
+    <style>
+      #status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #status[hidden] {
+        display: none;
+      }
+      .spinner {
+        width: 14px;
+        height: 14px;
+        border: 2px solid #888;
+        border-top-color: transparent;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
   </head>
   <body>
     <h1>WatchParty</h1>
@@ -20,6 +43,9 @@
 
     <div id="room" hidden>
       <p>Code : <b id="roomCode" style="user-select: all"></b></p>
+      <div id="status">
+        <span class="spinner"></span><span id="statusText"></span>
+      </div>
       <h3>Membres</h3>
       <ul id="peers"></ul>
       <pre
@@ -33,6 +59,11 @@
 
     <script>
       const $ = (id) => document.getElementById(id);
+
+      const STATUS = {
+        connecting: "Connexion au réseau…",
+        searching: "Recherche des autres membres…",
+      };
 
       function enter(code) {
         $("lobby").hidden = true;
@@ -66,6 +97,10 @@
       });
       api.onChat((m) => {
         $("log").textContent += `${m.from}: ${m.text}\n`;
+      });
+      api.onStatus((s) => {
+        $("status").hidden = s === "ready";
+        $("statusText").textContent = STATUS[s] ?? "";
       });
     </script>
   </body>
