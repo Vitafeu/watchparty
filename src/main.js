@@ -5,11 +5,12 @@ import { fileURLToPath } from "node:url";
 import { Room } from "./room.js";
 import { TorrentManager, TORRENT_PORT } from "./torrent.js";
 import { MpvPlayer } from "./player.js";
+import { SyncManager } from "./sync.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_TORRENT_FILE = 5 * 1024 * 1024;
 
-let win, room, torrents, player;
+let win, room, torrents, player, sync;
 let currentSource = null; // dernier message { t: 'torrent', ... } (pour les arrivants tardifs)
 let readyPath = null; // chemin du fichier une fois le téléchargement terminé
 
@@ -29,6 +30,24 @@ function createWindow() {
 function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
 }
+
+function fmtTime(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const x = s % 60;
+  return (
+    (h ? h + ":" + String(m).padStart(2, "0") : m) +
+    ":" +
+    String(x).padStart(2, "0")
+  );
+}
+
+const REMOTE_LABELS = {
+  play: "a lancé la lecture",
+  pause: "a mis pause",
+  seek: "a changé la position",
+};
 
 function validSource(m) {
   if (typeof m.magnet === "string")
@@ -53,6 +72,8 @@ async function applySource(msg) {
 
 async function start(code, name, host) {
   await room?.leave();
+  sync?.destroy();
+  sync = null;
   await torrents.stop();
   torrents.clearPeers();
   player?.quit();
@@ -60,11 +81,24 @@ async function start(code, name, host) {
   readyPath = null;
 
   room = new Room();
+  sync = new SyncManager(room, player);
+
   room.on("peers", (list) => send("room:peers", list));
   room.on("chat", (m) => send("room:chat", m));
   room.on("status", (s) => send("room:status", s));
   room.on("leave", (id) => torrents.removePeer(id));
+
+  // retour visuel des actions des autres membres
+  sync.on("remote", ({ name, kind, pos }) => {
+    send("room:chat", {
+      from: "•",
+      text: `${name} ${REMOTE_LABELS[kind]} (${fmtTime(pos)})`,
+    });
+  });
+
   room.on("msg", (peer, m) => {
+    sync.onMessage(peer, m);
+
     if (m.t === "hello") {
       // on dit au nouvel arrivant sur quel port notre client torrent écoute
       room.sendTo(peer.id, { t: "tport", port: TORRENT_PORT });
@@ -113,6 +147,8 @@ ipcMain.handle("room:chat", (_, text) => room?.chat(text));
 ipcMain.handle("room:leave", async () => {
   await room?.leave();
   room = null;
+  sync?.destroy();
+  sync = null;
   await torrents.stop();
   torrents.clearPeers();
   player.quit();
