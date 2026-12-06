@@ -6,7 +6,20 @@ import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
 
-const MPV_BIN = process.env.WATCHPARTY_MPV || "mpv";
+// 1) variable d'environnement, 2) mpv embarqué dans l'app, 3) mpv du système
+function resolveMpv() {
+  if (process.env.WATCHPARTY_MPV) return process.env.WATCHPARTY_MPV;
+  const exe = process.platform === "win32" ? "mpv.exe" : "mpv";
+  if (process.resourcesPath) {
+    const bundled = path.join(process.resourcesPath, "mpv", exe);
+    if (fs.existsSync(bundled)) return bundled;
+  }
+  return "mpv";
+}
+
+const MPV_BIN = resolveMpv();
+console.log("[mpv] binaire:", MPV_BIN);
+
 const OBSERVED = [
   "pause",
   "time-pos",
@@ -98,7 +111,7 @@ export class MpvPlayer extends EventEmitter {
       this.emit(
         "error",
         e.code === "ENOENT"
-          ? "mpv introuvable. Installe-le (sudo dnf install mpv) ou définis WATCHPARTY_MPV."
+          ? "mpv introuvable. Installe-le (Linux : sudo dnf install mpv) ou définis WATCHPARTY_MPV."
           : e.message,
       );
       this.#cleanup();
