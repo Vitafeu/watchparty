@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Room } from "./room.js";
+import { Room, warmUp } from "./room.js";
 import { TorrentManager, TORRENT_PORT } from "./torrent.js";
 import { MpvPlayer } from "./player.js";
 import { SyncManager } from "./sync.js";
@@ -218,6 +218,7 @@ ipcMain.handle("player:seekRel", async (_, delta) => {
 });
 
 app.whenReady().then(() => {
+  warmUp();
   const dir = path.join(app.getPath("downloads"), "WatchParty");
   console.log("[torrent] dossier de téléchargement:", dir);
 
