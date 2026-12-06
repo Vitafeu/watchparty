@@ -1,0 +1,72 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'"
+    />
+    <title>WatchParty</title>
+  </head>
+  <body>
+    <h1>WatchParty</h1>
+
+    <div id="lobby">
+      <input id="name" placeholder="Pseudo" value="User" />
+      <button id="create">Créer une room</button>
+      <input id="code" placeholder="Code de la room" />
+      <button id="join">Rejoindre</button>
+    </div>
+
+    <div id="room" hidden>
+      <p>Code : <b id="roomCode"></b></p>
+      <h3>Membres</h3>
+      <ul id="peers"></ul>
+      <pre
+        id="log"
+        style="height: 200px; overflow: auto; border: 1px solid #888"
+      ></pre>
+      <input id="msg" placeholder="Message" />
+      <button id="send">Envoyer</button>
+      <button id="leave">Quitter</button>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+
+      function enter(code) {
+        $("lobby").hidden = true;
+        $("room").hidden = false;
+        $("roomCode").textContent = code;
+      }
+
+      $("create").onclick = async () =>
+        enter(await api.createRoom($("name").value));
+      $("join").onclick = async () =>
+        enter(await api.joinRoom($("code").value, $("name").value));
+      $("send").onclick = () => {
+        api.chat($("msg").value);
+        $("msg").value = "";
+      };
+      $("leave").onclick = async () => {
+        await api.leave();
+        $("room").hidden = true;
+        $("lobby").hidden = false;
+        $("peers").innerHTML = "";
+        $("log").textContent = "";
+      };
+
+      api.onPeers((list) => {
+        $("peers").innerHTML = list
+          .map(
+            (p) =>
+              `<li>${p.name.replace(/</g, "&lt;")}${p.host ? " 👑" : ""}</li>`,
+          )
+          .join("");
+      });
+      api.onChat((m) => {
+        $("log").textContent += `${m.from}: ${m.text}\n`;
+      });
+    </script>
+  </body>
+</html>

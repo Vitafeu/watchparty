@@ -1,0 +1,31 @@
+{
+  "name": "watchparty",
+  "version": "0.1.0",
+  "description": "",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "build": {
+    "appId": "ch.vitafeu.watchparty",
+    "linux": {
+      "target": "AppImage"
+    },
+    "win": {
+      "target": "nsis"
+    }
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "electron": "^45.6.1",
+    "hyperswarm": "^4.17.2",
+    "webtorrent": "^3.0.21"
+  },
+  "devDependencies": {
+    "electron-builder": "^26.18.0"
+  }
+}
