@@ -29,7 +29,7 @@
           transform: rotate(360deg);
         }
       }
-      #torrent-box {
+      .box {
         border: 1px solid #888;
         padding: 8px;
         margin: 8px 0;
@@ -37,7 +37,8 @@
       #torrent-box progress {
         width: 100%;
       }
-      #torrent-error {
+      #torrent-error,
+      #player-error {
         color: #d33;
       }
     </style>
@@ -62,7 +63,7 @@
       <ul id="peers"></ul>
 
       <h3>Torrent</h3>
-      <div id="torrent-box">
+      <div id="torrent-box" class="box">
         <div id="host-controls" hidden>
           <input id="magnet" placeholder="Lien magnet" style="width: 60%" />
           <button id="magnet-go">Lancer</button>
@@ -73,9 +74,22 @@
         <p id="torrent-error"></p>
       </div>
 
+      <h3>Lecteur (mpv)</h3>
+      <div id="player-box" class="box">
+        <button id="open-torrent" disabled>Ouvrir le film téléchargé</button>
+        <button id="open-local">Ouvrir un fichier local…</button>
+        <div id="player-controls" hidden>
+          <button id="p-back">−10 s</button>
+          <button id="p-toggle">Lecture / Pause</button>
+          <button id="p-fwd">+10 s</button>
+          <span id="p-state"></span>
+        </div>
+        <p id="player-error"></p>
+      </div>
+
       <pre
         id="log"
-        style="height: 200px; overflow: auto; border: 1px solid #888"
+        style="height: 150px; overflow: auto; border: 1px solid #888"
       ></pre>
       <input id="msg" placeholder="Message" />
       <button id="send">Envoyer</button>
@@ -100,12 +114,31 @@
         return n.toFixed(i ? 1 : 0) + " " + u[i];
       };
 
+      const fmtTime = (s) => {
+        s = Math.max(0, Math.floor(s || 0));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const x = s % 60;
+        return (
+          (h ? h + ":" + String(m).padStart(2, "0") : m) +
+          ":" +
+          String(x).padStart(2, "0")
+        );
+      };
+
       function resetTorrentUI() {
         $("torrent-text").textContent = "En attente du host…";
         $("torrent-progress").hidden = true;
         $("torrent-progress").value = 0;
         $("torrent-error").textContent = "";
         $("magnet").value = "";
+        $("open-torrent").disabled = true;
+      }
+
+      function resetPlayerUI() {
+        $("player-controls").hidden = true;
+        $("p-state").textContent = "";
+        $("player-error").textContent = "";
       }
 
       function enter(code, isHost) {
@@ -114,6 +147,7 @@
         $("roomCode").textContent = code;
         $("host-controls").hidden = !isHost;
         resetTorrentUI();
+        resetPlayerUI();
       }
 
       $("create").onclick = async () =>
@@ -131,6 +165,7 @@
         $("peers").innerHTML = "";
         $("log").textContent = "";
         resetTorrentUI();
+        resetPlayerUI();
       };
 
       $("magnet-go").onclick = () => {
@@ -141,6 +176,18 @@
         $("torrent-error").textContent = "";
         api.pickTorrentFile();
       };
+
+      $("open-torrent").onclick = () => {
+        $("player-error").textContent = "";
+        api.openTorrentInPlayer();
+      };
+      $("open-local").onclick = () => {
+        $("player-error").textContent = "";
+        api.openLocalVideo();
+      };
+      $("p-toggle").onclick = () => api.togglePause();
+      $("p-back").onclick = () => api.seekRelative(-10);
+      $("p-fwd").onclick = () => api.seekRelative(10);
 
       api.onPeers((list) => {
         $("peers").innerHTML = list
@@ -161,6 +208,7 @@
       api.onTorrent((u) => {
         const bar = $("torrent-progress");
         const text = $("torrent-text");
+        $("open-torrent").disabled = u.phase !== "done";
         if (u.phase === "metadata") {
           bar.hidden = true;
           text.textContent = `Récupération des métadonnées… (${u.peers} peers)`;
@@ -178,6 +226,18 @@
       });
       api.onTorrentError((e) => {
         $("torrent-error").textContent = "Erreur torrent : " + e;
+      });
+
+      api.onPlayerState((s) => {
+        $("player-controls").hidden = false;
+        $("p-state").textContent =
+          `${s.pause ? "⏸" : "▶"} ${fmtTime(s.pos)} / ${fmtTime(s.duration)}` +
+          (s.buffering ? " (buffering…)" : "") +
+          (s.ended ? " — fin" : "");
+      });
+      api.onPlayerClosed(() => resetPlayerUI());
+      api.onPlayerError((e) => {
+        $("player-error").textContent = "Erreur lecteur : " + e;
       });
     </script>
   </body>

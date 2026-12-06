@@ -4,17 +4,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Room } from "./room.js";
 import { TorrentManager, TORRENT_PORT } from "./torrent.js";
+import { MpvPlayer } from "./player.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_TORRENT_FILE = 5 * 1024 * 1024;
 
-let win, room, torrents;
+let win, room, torrents, player;
 let currentSource = null; // dernier message { t: 'torrent', ... } (pour les arrivants tardifs)
+let readyPath = null; // chemin du fichier une fois le téléchargement terminé
 
 function createWindow() {
   win = new BrowserWindow({
     width: 1000,
-    height: 700,
+    height: 800,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -53,7 +55,9 @@ async function start(code, name, host) {
   await room?.leave();
   await torrents.stop();
   torrents.clearPeers();
+  player?.quit();
   currentSource = null;
+  readyPath = null;
 
   room = new Room();
   room.on("peers", (list) => send("room:peers", list));
@@ -87,6 +91,14 @@ async function shareTorrent(msg) {
   await applySource(msg);
 }
 
+async function openInPlayer(file) {
+  try {
+    await player.open(file);
+  } catch (e) {
+    send("player:error", e.message);
+  }
+}
+
 ipcMain.handle("room:create", async (_, name) => {
   const code = Room.newCode();
   await start(code, name, true);
@@ -103,7 +115,9 @@ ipcMain.handle("room:leave", async () => {
   room = null;
   await torrents.stop();
   torrents.clearPeers();
+  player.quit();
   currentSource = null;
+  readyPath = null;
 });
 
 ipcMain.handle("torrent:magnet", async (_, magnet) => {
@@ -131,12 +145,65 @@ ipcMain.handle("torrent:pickFile", async () => {
   }
 });
 
+// --- lecteur mpv ---
+
+ipcMain.handle("player:openTorrent", async () => {
+  if (readyPath) await openInPlayer(readyPath);
+});
+
+ipcMain.handle("player:openLocal", async () => {
+  const res = await dialog.showOpenDialog(win, {
+    properties: ["openFile"],
+    filters: [
+      {
+        name: "Vidéo",
+        extensions: ["mkv", "mp4", "avi", "mov", "webm", "m4v", "ts", "wmv"],
+      },
+    ],
+  });
+  if (res.canceled || !res.filePaths[0]) return;
+  await openInPlayer(res.filePaths[0]);
+});
+
+ipcMain.handle("player:toggle", async () => {
+  try {
+    await player.setPause(!player.state.pause);
+  } catch (e) {
+    send("player:error", e.message);
+  }
+});
+
+ipcMain.handle("player:seekRel", async (_, delta) => {
+  try {
+    await player.seekRelative(Number(delta) || 0);
+  } catch (e) {
+    send("player:error", e.message);
+  }
+});
+
 app.whenReady().then(() => {
   const dir = path.join(app.getPath("downloads"), "WatchParty");
   console.log("[torrent] dossier de téléchargement:", dir);
+
   torrents = new TorrentManager(dir);
-  torrents.on("update", (u) => send("torrent:update", u));
+  torrents.on("update", (u) => {
+    readyPath = u.phase === "done" ? u.path : null;
+    send("torrent:update", u);
+  });
   torrents.on("error", (e) => send("torrent:error", e));
+
+  player = new MpvPlayer();
+  player.on("state", (s) => send("player:state", s));
+  player.on("close", () => send("player:closed"));
+  player.on("error", (e) => send("player:error", e));
+  player.on("pause", (p) => console.log("[mpv] pause:", p));
+  player.on("seek", () => console.log("[mpv] seek"));
+  player.on("playback-restart", (pos) =>
+    console.log("[mpv] position après seek:", pos),
+  );
+
   createWindow();
 });
+
+app.on("before-quit", () => player?.quit());
 app.on("window-all-closed", () => app.quit());
