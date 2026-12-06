@@ -10,7 +10,10 @@ export class Room extends EventEmitter {
   }
 
   static newCode() {
-    return crypto.randomBytes(12).toString("base64url"); // 16 chars, sert de secret
+    const A = "abcdefghjkmnpqrstuvwxyz23456789";
+    return Array.from({ length: 16 }, () => A[crypto.randomInt(A.length)]).join(
+      "",
+    );
   }
 
   async join(code, name, host = false) {
@@ -18,6 +21,26 @@ export class Room extends EventEmitter {
     this.host = host;
     this.swarm = new Hyperswarm();
     this.myId = this.swarm.keyPair.publicKey.toString("hex");
+
+    const dht = this.swarm.dht;
+    dht.fullyBootstrapped().then(() => {
+      console.log(
+        "[dht] bootstrap ok | firewalled:",
+        dht.firewalled,
+        "| host:",
+        dht.host,
+        "| port:",
+        dht.port,
+      );
+    });
+    this.swarm.on("update", () => {
+      console.log(
+        "[swarm] connecting:",
+        this.swarm.connecting,
+        "| connexions:",
+        this.swarm.connections.size,
+      );
+    });
 
     const topic = crypto
       .createHash("sha256")
@@ -27,6 +50,7 @@ export class Room extends EventEmitter {
 
     const discovery = this.swarm.join(topic, { server: true, client: true });
     await discovery.flushed();
+    console.log("[room] annoncée sur la DHT");
     this.#emitPeers();
   }
 
@@ -48,7 +72,8 @@ export class Room extends EventEmitter {
         } catch {}
       }
     });
-    conn.on("error", () => {});
+    console.log("[conn] ouverte avec", id.slice(0, 8));
+    conn.on("error", (e) => console.log("[conn] erreur:", e.message));
     conn.on("close", () => {
       this.peers.delete(id);
       this.#emitPeers();

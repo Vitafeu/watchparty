@@ -33,8 +33,9 @@ ipcMain.handle("room:create", async (_, name) => {
   return code;
 });
 ipcMain.handle("room:join", async (_, code, name) => {
-  await start(code.trim(), name, false);
-  return code.trim();
+  code = code.trim().toLowerCase();
+  await start(code, name, false);
+  return code;
 });
 ipcMain.handle("room:chat", (_, text) => room?.chat(text));
 ipcMain.handle("room:leave", async () => {
