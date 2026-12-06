@@ -107,6 +107,11 @@ export class Room extends EventEmitter {
     for (const p of this.peers.values()) this.#send(p, msg);
   }
 
+  sendTo(id, msg) {
+    const p = this.peers.get(id);
+    if (p) this.#send(p, msg);
+  }
+
   chat(text) {
     this.broadcast({ t: "chat", text });
     this.emit("chat", { from: this.name, text });

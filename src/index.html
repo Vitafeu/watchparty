@@ -29,6 +29,17 @@
           transform: rotate(360deg);
         }
       }
+      #torrent-box {
+        border: 1px solid #888;
+        padding: 8px;
+        margin: 8px 0;
+      }
+      #torrent-box progress {
+        width: 100%;
+      }
+      #torrent-error {
+        color: #d33;
+      }
     </style>
   </head>
   <body>
@@ -46,8 +57,22 @@
       <div id="status">
         <span class="spinner"></span><span id="statusText"></span>
       </div>
+
       <h3>Membres</h3>
       <ul id="peers"></ul>
+
+      <h3>Torrent</h3>
+      <div id="torrent-box">
+        <div id="host-controls" hidden>
+          <input id="magnet" placeholder="Lien magnet" style="width: 60%" />
+          <button id="magnet-go">Lancer</button>
+          <button id="torrent-file">Fichier .torrent…</button>
+        </div>
+        <p id="torrent-text">En attente du host…</p>
+        <progress id="torrent-progress" value="0" max="1" hidden></progress>
+        <p id="torrent-error"></p>
+      </div>
+
       <pre
         id="log"
         style="height: 200px; overflow: auto; border: 1px solid #888"
@@ -65,16 +90,36 @@
         searching: "Recherche des autres membres…",
       };
 
-      function enter(code) {
+      const fmt = (n) => {
+        const u = ["o", "Ko", "Mo", "Go", "To"];
+        let i = 0;
+        while (n >= 1024 && i < u.length - 1) {
+          n /= 1024;
+          i++;
+        }
+        return n.toFixed(i ? 1 : 0) + " " + u[i];
+      };
+
+      function resetTorrentUI() {
+        $("torrent-text").textContent = "En attente du host…";
+        $("torrent-progress").hidden = true;
+        $("torrent-progress").value = 0;
+        $("torrent-error").textContent = "";
+        $("magnet").value = "";
+      }
+
+      function enter(code, isHost) {
         $("lobby").hidden = true;
         $("room").hidden = false;
         $("roomCode").textContent = code;
+        $("host-controls").hidden = !isHost;
+        resetTorrentUI();
       }
 
       $("create").onclick = async () =>
-        enter(await api.createRoom($("name").value));
+        enter(await api.createRoom($("name").value), true);
       $("join").onclick = async () =>
-        enter(await api.joinRoom($("code").value, $("name").value));
+        enter(await api.joinRoom($("code").value, $("name").value), false);
       $("send").onclick = () => {
         api.chat($("msg").value);
         $("msg").value = "";
@@ -85,6 +130,16 @@
         $("lobby").hidden = false;
         $("peers").innerHTML = "";
         $("log").textContent = "";
+        resetTorrentUI();
+      };
+
+      $("magnet-go").onclick = () => {
+        $("torrent-error").textContent = "";
+        api.setMagnet($("magnet").value);
+      };
+      $("torrent-file").onclick = () => {
+        $("torrent-error").textContent = "";
+        api.pickTorrentFile();
       };
 
       api.onPeers((list) => {
@@ -101,6 +156,28 @@
       api.onStatus((s) => {
         $("status").hidden = s === "ready";
         $("statusText").textContent = STATUS[s] ?? "";
+      });
+
+      api.onTorrent((u) => {
+        const bar = $("torrent-progress");
+        const text = $("torrent-text");
+        if (u.phase === "metadata") {
+          bar.hidden = true;
+          text.textContent = `Récupération des métadonnées… (${u.peers} peers)`;
+        } else if (u.phase === "downloading") {
+          bar.hidden = false;
+          bar.value = u.progress;
+          text.textContent =
+            `${u.name} — ${(u.progress * 100).toFixed(1)}% — ${fmt(u.downloaded)} / ${fmt(u.length)}` +
+            ` — ${fmt(u.speed)}/s — ${u.peers} peers`;
+        } else if (u.phase === "done") {
+          bar.hidden = false;
+          bar.value = 1;
+          text.textContent = `${u.name} — terminé ✔ (${fmt(u.length)})`;
+        }
+      });
+      api.onTorrentError((e) => {
+        $("torrent-error").textContent = "Erreur torrent : " + e;
       });
     </script>
   </body>
