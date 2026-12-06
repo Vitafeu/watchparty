@@ -2,18 +2,20 @@ import WebTorrent from "webtorrent";
 import { EventEmitter } from "node:events";
 import path from "node:path";
 
+export const TORRENT_PORT = 42424;
 const VIDEO_EXT = /\.(mkv|mp4|avi|mov|webm|m4v|ts|wmv)$/i;
 
 export class TorrentManager extends EventEmitter {
   constructor(downloadDir) {
     super();
     this.dir = downloadDir;
-    this.client = new WebTorrent();
+    this.client = new WebTorrent({ torrentPort: TORRENT_PORT });
     this.client.on("error", (e) => this.emit("error", e.message));
     this.torrent = null;
     this.file = null;
     this.timer = null;
     this.gen = 0;
+    this.peerAddrs = new Map(); // id du membre de la room -> "ip:port"
   }
 
   // source : lien magnet (string) ou contenu d'un .torrent (Buffer)
@@ -27,6 +29,9 @@ export class TorrentManager extends EventEmitter {
     this.file = null;
 
     torrent.on("error", (e) => this.emit("error", e.message));
+    torrent.on("wire", (wire, addr) =>
+      console.log("[torrent] pair connecté:", addr),
+    );
     torrent.on("ready", () => {
       const videos = torrent.files.filter((f) => VIDEO_EXT.test(f.name));
       const pool = videos.length ? videos : torrent.files;
@@ -39,8 +44,43 @@ export class TorrentManager extends EventEmitter {
       );
     });
 
+    // les membres de la room deviennent des pairs dès que l'infohash est connu
+    if (torrent.infoHash) this.#addKnownPeers(torrent);
+    else torrent.once("infoHash", () => this.#addKnownPeers(torrent));
+
     this.timer = setInterval(() => this.#tick(), 500);
     this.#tick();
+  }
+
+  addPeer(id, addr) {
+    this.peerAddrs.set(id, addr);
+    if (this.torrent?.infoHash) this.#tryAdd(this.torrent, addr);
+  }
+
+  removePeer(id) {
+    const addr = this.peerAddrs.get(id);
+    if (!addr) return;
+    this.peerAddrs.delete(id);
+    try {
+      this.torrent?.removePeer(addr);
+    } catch {}
+  }
+
+  clearPeers() {
+    this.peerAddrs.clear();
+  }
+
+  #addKnownPeers(torrent) {
+    for (const addr of this.peerAddrs.values()) this.#tryAdd(torrent, addr);
+  }
+
+  #tryAdd(torrent, addr) {
+    try {
+      torrent.addPeer(addr);
+      console.log("[torrent] addPeer", addr);
+    } catch (e) {
+      console.log("[torrent] addPeer échec", addr, e.message);
+    }
   }
 
   #tick() {

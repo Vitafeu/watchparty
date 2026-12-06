@@ -6,7 +6,7 @@ import { StringDecoder } from "node:string_decoder";
 export class Room extends EventEmitter {
   constructor() {
     super();
-    this.peers = new Map(); // id -> { id, name, host, conn }
+    this.peers = new Map(); // id -> { id, name, host, ip, conn }
     this.announced = false;
     this.status = null;
   }
@@ -61,8 +61,9 @@ export class Room extends EventEmitter {
 
   #onConnection(conn, info) {
     const id = info.publicKey.toString("hex");
-    console.log("[conn] ouverte avec", id.slice(0, 8));
-    const peer = { id, name: id.slice(0, 6), host: false, conn };
+    const ip = conn.rawStream?.remoteHost ?? null;
+    console.log("[conn] ouverte avec", id.slice(0, 8), "| ip:", ip);
+    const peer = { id, name: id.slice(0, 6), host: false, ip, conn };
     this.peers.set(id, peer);
 
     const decoder = new StringDecoder("utf8");
@@ -81,6 +82,7 @@ export class Room extends EventEmitter {
     conn.on("error", (e) => console.log("[conn] erreur:", e.message));
     conn.on("close", () => {
       this.peers.delete(id);
+      this.emit("leave", id);
       this.#emitPeers();
     });
 
@@ -96,7 +98,7 @@ export class Room extends EventEmitter {
     } else if (msg.t === "chat") {
       this.emit("chat", { from: peer.name, text: String(msg.text) });
     }
-    this.emit("msg", peer, msg); // pour les étapes suivantes (magnet, sync...)
+    this.emit("msg", peer, msg); // pour les étapes suivantes (sync...)
   }
 
   #send(peer, msg) {

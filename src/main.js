@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Room } from "./room.js";
-import { TorrentManager } from "./torrent.js";
+import { TorrentManager, TORRENT_PORT } from "./torrent.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_TORRENT_FILE = 5 * 1024 * 1024;
@@ -35,6 +35,14 @@ function validSource(m) {
   return false;
 }
 
+function validPort(p) {
+  return Number.isInteger(p) && p > 0 && p < 65536;
+}
+
+function formatAddr(ip, port) {
+  return ip.includes(":") ? `[${ip}]:${port}` : `${ip}:${port}`;
+}
+
 async function applySource(msg) {
   currentSource = msg;
   const source = msg.magnet ?? Buffer.from(msg.file, "base64");
@@ -44,20 +52,30 @@ async function applySource(msg) {
 async function start(code, name, host) {
   await room?.leave();
   await torrents.stop();
+  torrents.clearPeers();
   currentSource = null;
 
   room = new Room();
   room.on("peers", (list) => send("room:peers", list));
   room.on("chat", (m) => send("room:chat", m));
   room.on("status", (s) => send("room:status", s));
+  room.on("leave", (id) => torrents.removePeer(id));
   room.on("msg", (peer, m) => {
+    if (m.t === "hello") {
+      // on dit au nouvel arrivant sur quel port notre client torrent écoute
+      room.sendTo(peer.id, { t: "tport", port: TORRENT_PORT });
+      // et, si on est host, on lui envoie le torrent en cours
+      if (room.host && currentSource) room.sendTo(peer.id, currentSource);
+    }
+
+    // le membre nous donne son port torrent : on l'ajoute comme pair
+    if (m.t === "tport" && validPort(m.port) && peer.ip) {
+      torrents.addPeer(peer.id, formatAddr(peer.ip, m.port));
+    }
+
     // un torrent n'est accepté que s'il vient du host
     if (m.t === "torrent" && peer.host && validSource(m)) {
       applySource(m).catch((e) => send("torrent:error", e.message));
-    }
-    // un nouvel arrivant reçoit le torrent en cours
-    if (m.t === "hello" && room.host && currentSource) {
-      room.sendTo(peer.id, currentSource);
     }
   });
   await room.join(code, name, host);
@@ -84,6 +102,7 @@ ipcMain.handle("room:leave", async () => {
   await room?.leave();
   room = null;
   await torrents.stop();
+  torrents.clearPeers();
   currentSource = null;
 });
 
