@@ -458,6 +458,37 @@
         min-height: 0;
       }
 
+      /* options de room */
+      .opts-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .opt-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: rgba(16, 19, 26, 0.65);
+        border: 1px solid var(--border);
+      }
+      .opt-row label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        cursor: pointer;
+        flex: 1;
+        font-size: 13.5px;
+      }
+      .opt-row input[type="checkbox"] {
+        width: 16px;
+        height: 16px;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+
       /* membres */
       .members {
         list-style: none;
@@ -509,6 +540,11 @@
       .tag.host {
         color: var(--warn);
         border-color: rgba(251, 191, 36, 0.35);
+      }
+      .tag.watching {
+        color: var(--accent-2);
+        border-color: rgba(56, 189, 248, 0.35);
+        background: rgba(56, 189, 248, 0.08);
       }
       .m-state {
         min-width: 72px;
@@ -709,6 +745,33 @@
 
       <div class="grid">
         <div class="col">
+          <!-- options de room -->
+          <section id="room-options-card" class="card">
+            <div class="card-head">
+              <h2>Options de la room</h2>
+              <span id="opts-badge" class="pill"></span>
+            </div>
+            <div class="opts-list">
+              <div class="opt-row">
+                <label for="opt-guest-control">
+                  <input id="opt-guest-control" type="checkbox" checked />
+                  <span
+                    >Autoriser les invités à faire play / pause / avance</span
+                  >
+                </label>
+              </div>
+              <div class="opt-row">
+                <label for="opt-auto-launch">
+                  <input id="opt-auto-launch" type="checkbox" checked />
+                  <span
+                    >Lancer le film chez tout le monde quand le host le
+                    lance</span
+                  >
+                </label>
+              </div>
+            </div>
+          </section>
+
           <!-- membres -->
           <section class="card">
             <div class="card-head">
@@ -877,9 +940,15 @@
         canWatch: false,
       });
 
+      const freshOptions = () => ({
+        guestControl: true,
+        autoLaunch: true,
+      });
+
       let isHost = false;
       let members = [];
       let summary = freshSummary();
+      let roomOptions = freshOptions();
       let lastT = null;
       let connStatus = "connecting";
       let playerOpen = false;
@@ -900,6 +969,28 @@
           el("span", ready ? "dot" : "spinner"),
           document.createTextNode(CONN[connStatus] ?? ""),
         );
+      }
+
+      function renderOptions() {
+        $("opt-guest-control").checked = !!roomOptions.guestControl;
+        $("opt-auto-launch").checked = !!roomOptions.autoLaunch;
+        $("opt-guest-control").disabled = !isHost;
+        $("opt-auto-launch").disabled = !isHost;
+        $("opts-badge").textContent = isHost ? "Host" : "Lecture seule";
+
+        const canTransport = isHost || !!roomOptions.guestControl;
+        $("p-back").disabled = !canTransport;
+        $("p-toggle").disabled = !canTransport;
+        $("p-fwd").disabled = !canTransport;
+        $("p-back").title = canTransport
+          ? "Reculer de 10 s"
+          : "Contrôle réservé au host";
+        $("p-toggle").title = canTransport
+          ? "Lecture / Pause"
+          : "Contrôle réservé au host";
+        $("p-fwd").title = canTransport
+          ? "Avancer de 10 s"
+          : "Contrôle réservé au host";
       }
 
       function setStep(id, state) {
@@ -954,6 +1045,7 @@
           top.append(el("span", "m-name", m.name));
           if (m.host) top.append(el("span", "tag host", "Host"));
           if (m.me) top.append(el("span", "tag", "Vous"));
+          if (m.watching) top.append(el("span", "tag watching", "Film lancé"));
 
           const bar = el("div", "bar" + (m.phase === "done" ? " ok" : ""));
           const fill = el("i");
@@ -981,8 +1073,9 @@
         }
 
         const count = $("members-count");
+        const launchedCount = members.filter((m) => m.watching).length;
         count.textContent = summary.hasTorrent
-          ? `${summary.done}/${summary.total} prêts`
+          ? `${summary.done}/${summary.total} prêts · ${launchedCount}/${members.length} en projection`
           : `${members.length} connecté${members.length > 1 ? "s" : ""}`;
         count.className = "pill" + (summary.allDone ? " ok" : "");
       }
@@ -1067,6 +1160,7 @@
 
       function renderAll() {
         renderConn();
+        renderOptions();
         renderStepper();
         renderMembers();
         renderTorrent();
@@ -1078,6 +1172,7 @@
       function resetRoomUI() {
         members = [];
         summary = freshSummary();
+        roomOptions = freshOptions();
         lastT = null;
         playerOpen = false;
         connStatus = "connecting";
@@ -1149,6 +1244,20 @@
         } catch {}
       };
 
+      /* ---------- options ---------- */
+
+      const syncOptionsFromUI = () => {
+        if (!isHost) return;
+        roomOptions = {
+          guestControl: $("opt-guest-control").checked,
+          autoLaunch: $("opt-auto-launch").checked,
+        };
+        renderOptions();
+        api.setRoomOptions(roomOptions);
+      };
+      $("opt-guest-control").onchange = syncOptionsFromUI;
+      $("opt-auto-launch").onchange = syncOptionsFromUI;
+
       /* ---------- torrent ---------- */
 
       const launchMagnet = () => {
@@ -1198,6 +1307,10 @@
       api.onStatus((s) => {
         connStatus = s;
         renderConn();
+      });
+      api.onRoomOptions((opts) => {
+        roomOptions = { ...freshOptions(), ...opts };
+        renderOptions();
       });
       api.onMembers((list) => {
         members = list;

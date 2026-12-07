@@ -13,14 +13,22 @@ const DEV = process.env.WATCHPARTY_DEV === "1"; // active "ouvrir un fichier loc
 const PHASES = new Set(["idle", "metadata", "downloading", "done"]);
 const HASH_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/i;
 
+const defaultOptions = () => ({
+  guestControl: true,
+  autoLaunch: true,
+});
+
 let win, room, torrents, player, sync;
 let currentSource = null; // dernier message { t: 'torrent', ... } (pour les arrivants tardifs)
 let readyPath = null; // chemin du fichier une fois le téléchargement terminé
+let roomOptions = defaultOptions();
 
-// --- état des téléchargements de la room ---
+// --- état des téléchargements & projection de la room ---
 let lastPeers = []; // dernière liste de membres envoyée par la room
 const peerStates = new Map(); // id -> { ih, phase, progress }
+const peerWatching = new Map(); // id -> boolean
 let myState = { ih: null, phase: "idle", progress: 0 };
+let myWatching = false;
 let summary = { allDone: false, done: 0, total: 1, hasTorrent: false };
 let lastProgSent = { at: 0, phase: null, ih: null };
 let desiredNet = null; // "offline" | "room" | null
@@ -28,8 +36,8 @@ let netRunning = false;
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1100,
-    height: 820,
+    width: 1120,
+    height: 840,
     minWidth: 920,
     minHeight: 640,
     backgroundColor: "#0d0f14",
@@ -92,15 +100,37 @@ function formatAddr(ip, port) {
   return ip.includes(":") ? `[${ip}]:${port}` : `${ip}:${port}`;
 }
 
+// ---------- options de room & statut projection ----------
+
+function pushRoomOptions() {
+  send("room:options", {
+    ...roomOptions,
+    guestControl: !!roomOptions.guestControl,
+    autoLaunch: !!roomOptions.autoLaunch,
+  });
+}
+
+function setWatching(val) {
+  const next = !!val;
+  if (next === myWatching) return;
+  myWatching = next;
+  room?.broadcast({ t: "watching", watching: myWatching });
+  pushMembers();
+}
+
 // ---------- progression partagée ----------
 
 function resetTransfer() {
   peerStates.clear();
+  peerWatching.clear();
   lastPeers = [];
   myState = { ih: null, phase: "idle", progress: 0 };
+  myWatching = false;
+  roomOptions = defaultOptions();
   summary = { allDone: false, done: 0, total: 1, hasTorrent: false };
   lastProgSent = { at: 0, phase: null, ih: null };
   desiredNet = null;
+  pushRoomOptions();
 }
 
 function progMsg() {
@@ -128,6 +158,7 @@ function pushMembers() {
   const members = lastPeers.map((p) => {
     const me = p.id === room.myId;
     const s = me ? myState : peerStates.get(p.id);
+    const watching = me ? myWatching : !!peerWatching.get(p.id);
     return {
       id: p.id,
       name: me ? room.name : p.name,
@@ -135,6 +166,7 @@ function pushMembers() {
       me,
       phase: s?.phase ?? "idle",
       progress: s?.progress ?? 0,
+      watching,
     };
   });
   send("room:members", members);
@@ -196,6 +228,7 @@ async function runNet() {
 async function applySource(msg) {
   currentSource = msg;
   readyPath = null;
+  setWatching(false);
   myState = { ih: null, phase: "metadata", progress: 0 };
   broadcastProgress(true);
   pushMembers();
@@ -237,6 +270,7 @@ async function start(code, name, host) {
   room.on("leave", (id) => {
     torrents.removePeer(id);
     peerStates.delete(id);
+    peerWatching.delete(id);
   });
 
   // retour visuel des actions des autres membres
@@ -248,15 +282,53 @@ async function start(code, name, host) {
   });
 
   room.on("msg", (peer, m) => {
+    if (m.t === "ps") {
+      // si le host interdit le contrôle des invités, on n'accepte que les commandes du host
+      if (!roomOptions.guestControl && !peer.host) return;
+      sync.onMessage(peer, m);
+      return;
+    }
+
     sync.onMessage(peer, m);
 
     if (m.t === "hello") {
       // on dit au nouvel arrivant sur quel port notre client torrent écoute
       room.sendTo(peer.id, { t: "tport", port: TORRENT_PORT });
-      // on lui donne aussi notre état de téléchargement
+      // on lui donne aussi notre état de téléchargement et de projection
       room.sendTo(peer.id, progMsg());
-      // et, si on est host, on lui envoie le torrent en cours
-      if (room.host && currentSource) room.sendTo(peer.id, currentSource);
+      room.sendTo(peer.id, { t: "watching", watching: myWatching });
+      // et, si on est host, on lui envoie les options et le torrent en cours
+      if (room.host) {
+        room.sendTo(peer.id, { t: "options", options: roomOptions });
+        if (currentSource) room.sendTo(peer.id, currentSource);
+      }
+    }
+
+    // options de la room envoyées par le host
+    if (
+      m.t === "options" &&
+      peer.host &&
+      m.options &&
+      typeof m.options === "object"
+    ) {
+      roomOptions = {
+        guestControl: m.options.guestControl !== false,
+        autoLaunch: m.options.autoLaunch !== false,
+      };
+      pushRoomOptions();
+    }
+
+    // état de projection d'un membre
+    if (m.t === "watching" && typeof m.watching === "boolean") {
+      peerWatching.set(peer.id, m.watching);
+      pushMembers();
+    }
+
+    // lancement automatique déclenché par le host
+    if (m.t === "launch" && peer.host) {
+      if (readyPath && summary.allDone && !myWatching) {
+        openTorrentForMe().catch(() => {});
+      }
     }
 
     // le membre nous donne son port torrent : on l'ajoute comme pair
@@ -297,6 +369,20 @@ async function openInPlayer(file) {
   }
 }
 
+async function openTorrentForMe() {
+  if (!readyPath) return;
+  if (!summary.allDone) {
+    send("player:error", "Tout le monde n'a pas encore fini de télécharger.");
+    return;
+  }
+  await openInPlayer(readyPath);
+  setWatching(true);
+}
+
+function canControlPlayer() {
+  return !!room?.host || !!roomOptions.guestControl;
+}
+
 // ---------- IPC ----------
 
 ipcMain.handle("app:isDev", () => DEV);
@@ -310,6 +396,17 @@ ipcMain.handle("room:join", async (_, code, name) => {
   code = code.trim().toLowerCase();
   await start(code, name, false);
   return code;
+});
+ipcMain.handle("room:setOptions", (_, nextOpts) => {
+  if (!room?.host || !nextOpts || typeof nextOpts !== "object")
+    return roomOptions;
+  roomOptions = {
+    guestControl: nextOpts.guestControl !== false,
+    autoLaunch: nextOpts.autoLaunch !== false,
+  };
+  pushRoomOptions();
+  room.broadcast({ t: "options", options: roomOptions });
+  return roomOptions;
 });
 ipcMain.handle("room:chat", (_, text) => room?.chat(text));
 ipcMain.handle("room:leave", async () => {
@@ -353,12 +450,10 @@ ipcMain.handle("torrent:pickFile", async () => {
 // --- lecteur mpv ---
 
 ipcMain.handle("player:openTorrent", async () => {
-  if (!readyPath) return;
-  if (!summary.allDone) {
-    send("player:error", "Tout le monde n'a pas encore fini de télécharger.");
-    return;
+  await openTorrentForMe();
+  if (room?.host && roomOptions.autoLaunch && readyPath && summary.allDone) {
+    room.broadcast({ t: "launch" });
   }
-  await openInPlayer(readyPath);
 });
 
 // uniquement pour les tests (WATCHPARTY_DEV=1)
@@ -375,9 +470,17 @@ ipcMain.handle("player:openLocal", async () => {
   });
   if (res.canceled || !res.filePaths[0]) return;
   await openInPlayer(res.filePaths[0]);
+  setWatching(true);
 });
 
 ipcMain.handle("player:toggle", async () => {
+  if (!canControlPlayer()) {
+    send(
+      "player:error",
+      "Le host a désactivé le contrôle de lecture pour les invités.",
+    );
+    return;
+  }
   try {
     await player.setPause(!player.state.pause);
   } catch (e) {
@@ -386,6 +489,13 @@ ipcMain.handle("player:toggle", async () => {
 });
 
 ipcMain.handle("player:seekRel", async (_, delta) => {
+  if (!canControlPlayer()) {
+    send(
+      "player:error",
+      "Le host a désactivé le contrôle de lecture pour les invités.",
+    );
+    return;
+  }
   try {
     await player.seekRelative(Number(delta) || 0);
   } catch (e) {
@@ -416,7 +526,10 @@ app.whenReady().then(() => {
 
   player = new MpvPlayer();
   player.on("state", (s) => send("player:state", s));
-  player.on("close", () => send("player:closed"));
+  player.on("close", () => {
+    setWatching(false);
+    send("player:closed");
+  });
   player.on("error", (e) => send("player:error", e));
   player.on("pause", (p) => console.log("[mpv] pause:", p));
   player.on("seek", () => console.log("[mpv] seek"));
