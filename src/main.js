@@ -9,21 +9,41 @@ import { SyncManager } from "./sync.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_TORRENT_FILE = 5 * 1024 * 1024;
+const DEV = process.env.WATCHPARTY_DEV === "1"; // active "ouvrir un fichier local"
+const PHASES = new Set(["idle", "metadata", "downloading", "done"]);
+const HASH_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/i;
 
 let win, room, torrents, player, sync;
 let currentSource = null; // dernier message { t: 'torrent', ... } (pour les arrivants tardifs)
 let readyPath = null; // chemin du fichier une fois le téléchargement terminé
 
+// --- état des téléchargements de la room ---
+let lastPeers = []; // dernière liste de membres envoyée par la room
+const peerStates = new Map(); // id -> { ih, phase, progress }
+let myState = { ih: null, phase: "idle", progress: 0 };
+let summary = { allDone: false, done: 0, total: 1, hasTorrent: false };
+let lastProgSent = { at: 0, phase: null, ih: null };
+let desiredNet = null; // "offline" | "room" | null
+let netRunning = false;
+
 function createWindow() {
   win = new BrowserWindow({
-    width: 1000,
-    height: 800,
+    width: 1100,
+    height: 820,
+    minWidth: 920,
+    minHeight: 640,
+    backgroundColor: "#0d0f14",
+    autoHideMenuBar: true,
+    title: "WatchParty",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
+  // l'interface ne doit jamais naviguer ni ouvrir d'autre fenêtre
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.loadFile(path.join(__dirname, "index.html"));
 }
 
@@ -60,14 +80,137 @@ function validPort(p) {
   return Number.isInteger(p) && p > 0 && p < 65536;
 }
 
+function validProg(m) {
+  return (
+    (m.ih === null || (typeof m.ih === "string" && HASH_RE.test(m.ih))) &&
+    PHASES.has(m.phase) &&
+    Number.isFinite(m.progress)
+  );
+}
+
 function formatAddr(ip, port) {
   return ip.includes(":") ? `[${ip}]:${port}` : `${ip}:${port}`;
 }
 
+// ---------- progression partagée ----------
+
+function resetTransfer() {
+  peerStates.clear();
+  lastPeers = [];
+  myState = { ih: null, phase: "idle", progress: 0 };
+  summary = { allDone: false, done: 0, total: 1, hasTorrent: false };
+  lastProgSent = { at: 0, phase: null, ih: null };
+  desiredNet = null;
+}
+
+function progMsg() {
+  return {
+    t: "prog",
+    ih: myState.ih,
+    phase: myState.phase,
+    progress: myState.progress,
+  };
+}
+
+// au plus une fois par seconde, sauf changement de phase ou de torrent
+function broadcastProgress(force = false) {
+  if (!room) return;
+  const t = Date.now();
+  const changed =
+    lastProgSent.phase !== myState.phase || lastProgSent.ih !== myState.ih;
+  if (!force && !changed && t - lastProgSent.at < 1000) return;
+  lastProgSent = { at: t, phase: myState.phase, ih: myState.ih };
+  room.broadcast(progMsg());
+}
+
+function pushMembers() {
+  if (!room) return;
+  const members = lastPeers.map((p) => {
+    const me = p.id === room.myId;
+    const s = me ? myState : peerStates.get(p.id);
+    return {
+      id: p.id,
+      name: me ? room.name : p.name,
+      host: p.host,
+      me,
+      phase: s?.phase ?? "idle",
+      progress: s?.progress ?? 0,
+    };
+  });
+  send("room:members", members);
+}
+
+function pushSummary() {
+  send("room:summary", {
+    ...summary,
+    net: torrents.netState,
+    canWatch: summary.allDone && !!readyPath,
+  });
+}
+
+// Tout le monde a-t-il fini ? Si oui on coupe le réseau torrent,
+// et si quelqu'un arrive après coup, on le rouvre en mode privé (room uniquement).
+function evaluate() {
+  if (!room) return;
+
+  const others = lastPeers.filter((p) => p.id !== room.myId);
+  const isDone = (s) => s && s.ih && s.ih === myState.ih && s.phase === "done";
+  const doneCount =
+    (myState.phase === "done" ? 1 : 0) +
+    others.filter((p) => isDone(peerStates.get(p.id))).length;
+  const total = others.length + 1;
+  const allDone =
+    !!currentSource && myState.phase === "done" && doneCount === total;
+
+  summary = { allDone, done: doneCount, total, hasTorrent: !!currentSource };
+
+  if (allDone) desiredNet = "offline";
+  else if (torrents.netState === "offline" && myState.phase === "done")
+    desiredNet = "room";
+  else desiredNet = null;
+  runNet();
+
+  pushSummary();
+}
+
+// les opérations réseau sont sérialisées
+async function runNet() {
+  if (netRunning) return;
+  netRunning = true;
+  try {
+    while (desiredNet && desiredNet !== torrents.netState) {
+      const target = desiredNet;
+      if (target === "offline") await torrents.closeNetwork();
+      else await torrents.reopenForSeeding();
+      if (torrents.netState !== target) break; // anti-boucle
+    }
+  } catch (e) {
+    send("torrent:error", e.message);
+  } finally {
+    netRunning = false;
+  }
+}
+
+// ---------- torrent ----------
+
 async function applySource(msg) {
   currentSource = msg;
-  const source = msg.magnet ?? Buffer.from(msg.file, "base64");
-  await torrents.start(source);
+  readyPath = null;
+  myState = { ih: null, phase: "metadata", progress: 0 };
+  broadcastProgress(true);
+  pushMembers();
+  evaluate();
+  try {
+    const source = msg.magnet ?? Buffer.from(msg.file, "base64");
+    await torrents.start(source);
+  } catch (e) {
+    currentSource = null;
+    myState = { ih: null, phase: "idle", progress: 0 };
+    broadcastProgress(true);
+    pushMembers();
+    evaluate();
+    throw e;
+  }
 }
 
 async function start(code, name, host) {
@@ -79,14 +222,22 @@ async function start(code, name, host) {
   player?.quit();
   currentSource = null;
   readyPath = null;
+  resetTransfer();
 
   room = new Room();
   sync = new SyncManager(room, player);
 
-  room.on("peers", (list) => send("room:peers", list));
+  room.on("peers", (list) => {
+    lastPeers = list;
+    pushMembers();
+    evaluate();
+  });
   room.on("chat", (m) => send("room:chat", m));
   room.on("status", (s) => send("room:status", s));
-  room.on("leave", (id) => torrents.removePeer(id));
+  room.on("leave", (id) => {
+    torrents.removePeer(id);
+    peerStates.delete(id);
+  });
 
   // retour visuel des actions des autres membres
   sync.on("remote", ({ name, kind, pos }) => {
@@ -102,6 +253,8 @@ async function start(code, name, host) {
     if (m.t === "hello") {
       // on dit au nouvel arrivant sur quel port notre client torrent écoute
       room.sendTo(peer.id, { t: "tport", port: TORRENT_PORT });
+      // on lui donne aussi notre état de téléchargement
+      room.sendTo(peer.id, progMsg());
       // et, si on est host, on lui envoie le torrent en cours
       if (room.host && currentSource) room.sendTo(peer.id, currentSource);
     }
@@ -109,6 +262,17 @@ async function start(code, name, host) {
     // le membre nous donne son port torrent : on l'ajoute comme pair
     if (m.t === "tport" && validPort(m.port) && peer.ip) {
       torrents.addPeer(peer.id, formatAddr(peer.ip, m.port));
+    }
+
+    // état de téléchargement d'un membre
+    if (m.t === "prog" && validProg(m)) {
+      peerStates.set(peer.id, {
+        ih: m.ih,
+        phase: m.phase,
+        progress: Math.min(Math.max(m.progress, 0), 1),
+      });
+      pushMembers();
+      evaluate();
     }
 
     // un torrent n'est accepté que s'il vient du host
@@ -121,8 +285,8 @@ async function start(code, name, host) {
 
 async function shareTorrent(msg) {
   if (!room?.host || !validSource(msg)) return;
+  await applySource(msg); // si le torrent est invalide, on ne diffuse rien
   room.broadcast(msg);
-  await applySource(msg);
 }
 
 async function openInPlayer(file) {
@@ -132,6 +296,10 @@ async function openInPlayer(file) {
     send("player:error", e.message);
   }
 }
+
+// ---------- IPC ----------
+
+ipcMain.handle("app:isDev", () => DEV);
 
 ipcMain.handle("room:create", async (_, name) => {
   const code = Room.newCode();
@@ -154,6 +322,7 @@ ipcMain.handle("room:leave", async () => {
   player.quit();
   currentSource = null;
   readyPath = null;
+  resetTransfer();
 });
 
 ipcMain.handle("torrent:magnet", async (_, magnet) => {
@@ -184,10 +353,17 @@ ipcMain.handle("torrent:pickFile", async () => {
 // --- lecteur mpv ---
 
 ipcMain.handle("player:openTorrent", async () => {
-  if (readyPath) await openInPlayer(readyPath);
+  if (!readyPath) return;
+  if (!summary.allDone) {
+    send("player:error", "Tout le monde n'a pas encore fini de télécharger.");
+    return;
+  }
+  await openInPlayer(readyPath);
 });
 
+// uniquement pour les tests (WATCHPARTY_DEV=1)
 ipcMain.handle("player:openLocal", async () => {
+  if (!DEV) return;
   const res = await dialog.showOpenDialog(win, {
     properties: ["openFile"],
     filters: [
@@ -225,8 +401,17 @@ app.whenReady().then(() => {
   torrents = new TorrentManager(dir);
   torrents.on("update", (u) => {
     readyPath = u.phase === "done" ? u.path : null;
+    myState = {
+      ih: u.infoHash ?? myState.ih,
+      phase: u.phase,
+      progress: u.phase === "done" ? 1 : (u.progress ?? 0),
+    };
     send("torrent:update", u);
+    broadcastProgress(false);
+    pushMembers();
+    evaluate();
   });
+  torrents.on("net", () => pushSummary());
   torrents.on("error", (e) => send("torrent:error", e));
 
   player = new MpvPlayer();

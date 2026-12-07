@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="fr">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -8,18 +8,196 @@
     />
     <title>WatchParty</title>
     <style>
-      #status {
+      :root {
+        --bg: #0d0f14;
+        --panel: #161922;
+        --panel-2: #1c202b;
+        --border: #272c3a;
+        --text: #e9ebf2;
+        --muted: #8d95aa;
+        --accent: #7c6cff;
+        --accent-2: #38bdf8;
+        --ok: #34d399;
+        --warn: #fbbf24;
+        --err: #f87171;
+        --radius: 14px;
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        background:
+          radial-gradient(
+            900px 500px at 15% -10%,
+            rgba(124, 108, 255, 0.18),
+            transparent 60%
+          ),
+          radial-gradient(
+            800px 500px at 100% 0%,
+            rgba(56, 189, 248, 0.1),
+            transparent 60%
+          ),
+          var(--bg);
+        color: var(--text);
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          "Noto Sans",
+          sans-serif;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+
+      /* ---------- boutons & champs ---------- */
+      .btn {
+        appearance: none;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        padding: 9px 14px;
+        font: inherit;
+        font-weight: 600;
+        color: var(--text);
+        background: var(--panel-2);
+        cursor: pointer;
+        transition:
+          transform 0.08s,
+          background 0.15s,
+          opacity 0.15s;
+        white-space: nowrap;
+      }
+      .btn:hover:not(:disabled) {
+        background: #252a39;
+      }
+      .btn:active:not(:disabled) {
+        transform: translateY(1px);
+      }
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .btn:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--accent-2);
+        outline-offset: 2px;
+      }
+      .btn-primary {
+        background: linear-gradient(135deg, var(--accent), #5b8cff);
+        color: #fff;
+        box-shadow: 0 6px 18px rgba(124, 108, 255, 0.35);
+      }
+      .btn-primary:hover:not(:disabled) {
+        background: linear-gradient(135deg, #8b7dff, #6b97ff);
+      }
+      .btn-secondary {
+        border-color: var(--border);
+      }
+      .btn-ghost {
+        background: transparent;
+        border-color: var(--border);
+        color: var(--muted);
+      }
+      .btn-lg {
+        padding: 13px 18px;
+        font-size: 15px;
+        border-radius: 12px;
+      }
+      .btn-block {
+        width: 100%;
+      }
+      .btn-round {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border-radius: 50%;
+        font-size: 16px;
+      }
+      input {
+        font: inherit;
+        color: var(--text);
+        background: #10131a;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        width: 100%;
+        min-width: 0;
+      }
+      input::placeholder {
+        color: #5f6678;
+      }
+      input:focus {
+        border-color: var(--accent);
+      }
+
+      /* ---------- éléments communs ---------- */
+      .card {
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent),
+          var(--panel);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 16px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+      }
+      .card-head {
         display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: 8px;
+        margin-bottom: 12px;
       }
-      #status[hidden] {
-        display: none;
+      .card-head h2 {
+        font-size: 12px;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--muted);
+        font-weight: 700;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .pill .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .pill.ok {
+        color: var(--ok);
+      }
+      .pill.warn {
+        color: var(--warn);
       }
       .spinner {
-        width: 14px;
-        height: 14px;
-        border: 2px solid #888;
+        width: 12px;
+        height: 12px;
+        border: 2px solid var(--muted);
         border-top-color: transparent;
         border-radius: 50%;
         animation: spin 0.8s linear infinite;
@@ -29,80 +207,626 @@
           transform: rotate(360deg);
         }
       }
-      .box {
-        border: 1px solid #888;
-        padding: 8px;
-        margin: 8px 0;
-      }
-      #torrent-box progress {
-        width: 100%;
-      }
-      #torrent-error,
-      #player-error {
-        color: #d33;
+      .alert {
+        margin-top: 10px;
+        padding: 9px 12px;
+        border-radius: 10px;
+        background: rgba(248, 113, 113, 0.1);
+        border: 1px solid rgba(248, 113, 113, 0.35);
+        color: #fca5a5;
         white-space: pre-wrap;
+        word-break: break-word;
+        font-size: 13px;
+      }
+      .bar {
+        height: 8px;
+        border-radius: 999px;
+        background: #0f1218;
+        border: 1px solid #1d2230;
+        overflow: hidden;
+      }
+      .bar > i {
+        display: block;
+        height: 100%;
+        width: 0;
+        border-radius: inherit;
+        background: linear-gradient(90deg, var(--accent), var(--accent-2));
+        transition: width 0.4s ease;
+      }
+      .bar.ok > i {
+        background: linear-gradient(90deg, #10b981, var(--ok));
+      }
+      .bar.big {
+        height: 12px;
+      }
+      .bar.indeterminate > i {
+        width: 35%;
+        animation: slide 1.2s ease-in-out infinite;
+      }
+      @keyframes slide {
+        0% {
+          margin-left: -35%;
+        }
+        100% {
+          margin-left: 100%;
+        }
+      }
+      .logo {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        display: grid;
+        place-items: center;
+        font-size: 18px;
+        color: #fff;
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        box-shadow: 0 8px 22px rgba(124, 108, 255, 0.4);
+      }
+      .logo.sm {
+        width: 28px;
+        height: 28px;
+        border-radius: 9px;
+        font-size: 13px;
+      }
+
+      /* ---------- accueil ---------- */
+      .lobby {
+        min-height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 26px;
+        padding: 24px;
+      }
+      .hero {
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+      .hero .logo {
+        width: 56px;
+        height: 56px;
+        font-size: 24px;
+        border-radius: 16px;
+      }
+      .hero h1 {
+        font-size: 30px;
+        letter-spacing: -0.02em;
+      }
+      .hero p {
+        color: var(--muted);
+        max-width: 380px;
+      }
+      .lobby-card {
+        width: 100%;
+        max-width: 400px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding: 22px;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .field > span {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .or {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .or::before,
+      .or::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--border);
+      }
+      .join-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      /* ---------- room ---------- */
+      .room {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 18px 22px 22px;
+        max-width: 1280px;
+        margin: 0 auto;
+      }
+      .topbar {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 800;
+        font-size: 16px;
+      }
+      .topbar-mid {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+      }
+      .code-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 12px;
+        border-radius: 10px;
+        border: 1px dashed #3a4156;
+        background: var(--panel);
+        color: var(--text);
+        font: inherit;
+        cursor: pointer;
+      }
+      .code-chip:hover {
+        border-color: var(--accent);
+      }
+      .code-chip .label {
+        font-size: 11px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+      .code-chip b {
+        font-family: ui-monospace, "SF Mono", Consolas, monospace;
+        letter-spacing: 0.04em;
+        user-select: all;
+      }
+      .stepper {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 18px 0 6px;
+      }
+      .step {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .step .n {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+      }
+      .step.active {
+        color: var(--text);
+      }
+      .step.active .n {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      .step.done {
+        color: var(--ok);
+      }
+      .step.done .n {
+        background: rgba(52, 211, 153, 0.15);
+        border-color: var(--ok);
+        color: var(--ok);
+      }
+      .step-line {
+        flex: 1;
+        height: 2px;
+        min-width: 20px;
+        background: var(--border);
+        border-radius: 2px;
+      }
+      .step-line.done {
+        background: var(--ok);
+      }
+      .hint {
+        color: var(--muted);
+        margin-bottom: 14px;
+      }
+      .grid {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        min-height: 0;
+      }
+
+      /* membres */
+      .members {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        max-height: 230px;
+        overflow: auto;
+      }
+      .member {
+        display: grid;
+        grid-template-columns: 36px 1fr auto;
+        gap: 12px;
+        align-items: center;
+      }
+      .avatar {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+        color: #fff;
+      }
+      .m-top {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 5px;
+        min-width: 0;
+      }
+      .m-name {
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tag {
+        font-size: 10.5px;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--panel-2);
+        color: var(--muted);
+        border: 1px solid var(--border);
+      }
+      .tag.host {
+        color: var(--warn);
+        border-color: rgba(251, 191, 36, 0.35);
+      }
+      .m-state {
+        min-width: 72px;
+        text-align: right;
+        font-weight: 600;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+      }
+      .m-state.ok {
+        color: var(--ok);
+      }
+
+      /* torrent */
+      .magnet-row {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .empty {
+        padding: 18px 8px;
+        text-align: center;
+        color: var(--muted);
+        border: 1px dashed var(--border);
+        border-radius: 12px;
+      }
+      .file-name {
+        font-weight: 600;
+        margin-bottom: 10px;
+        word-break: break-word;
+      }
+      .stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        margin-top: 10px;
+        color: var(--muted);
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+      .stats b {
+        color: var(--text);
+      }
+
+      /* lecteur */
+      .transport {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .transport .bar {
+        flex: 1;
+      }
+      .time {
+        margin-top: 8px;
+        font-size: 13px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .tips {
+        margin-top: 12px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      kbd {
+        padding: 1px 6px;
+        border-radius: 5px;
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        font:
+          12px ui-monospace,
+          Consolas,
+          monospace;
+      }
+
+      /* chat */
+      .chat {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .chat-log {
+        flex: 1;
+        min-height: 60px;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 10px;
+        padding-right: 4px;
+      }
+      .msg {
+        word-break: break-word;
+      }
+      .msg b {
+        color: var(--accent-2);
+      }
+      .msg.sys {
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .chat-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      @media (max-width: 900px) {
+        .grid {
+          grid-template-columns: 1fr;
+          overflow: auto;
+        }
       }
     </style>
   </head>
   <body>
-    <h1>WatchParty</h1>
-
-    <div id="lobby">
-      <input id="name" placeholder="Pseudo" value="User" />
-      <button id="create">Créer une room</button>
-      <input id="code" placeholder="Code de la room" />
-      <button id="join">Rejoindre</button>
-    </div>
-
-    <div id="room" hidden>
-      <p>Code : <b id="roomCode" style="user-select: all"></b></p>
-      <div id="status">
-        <span class="spinner"></span><span id="statusText"></span>
+    <!-- ================= ACCUEIL ================= -->
+    <main id="lobby" class="lobby">
+      <div class="hero">
+        <div class="logo">▶</div>
+        <h1>WatchParty</h1>
+        <p>
+          Regardez un film ensemble, chacun avec sa propre copie : qualité
+          maximale, zéro lag, aucun serveur.
+        </p>
       </div>
 
-      <h3>Membres</h3>
-      <ul id="peers"></ul>
-
-      <h3>Torrent</h3>
-      <div id="torrent-box" class="box">
-        <div id="host-controls" hidden>
-          <input id="magnet" placeholder="Lien magnet" style="width: 60%" />
-          <button id="magnet-go">Lancer</button>
-          <button id="torrent-file">Fichier .torrent…</button>
+      <div class="card lobby-card">
+        <label class="field">
+          <span>Votre pseudo</span>
+          <input
+            id="name"
+            maxlength="24"
+            placeholder="Comment on vous appelle ?"
+            autocomplete="off"
+          />
+        </label>
+        <button id="create" class="btn btn-primary btn-lg">
+          Créer une room
+        </button>
+        <div class="or">ou</div>
+        <div class="join-row">
+          <input
+            id="code"
+            placeholder="Code de la room"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="join" class="btn btn-secondary">Rejoindre</button>
         </div>
-        <p id="torrent-text">En attente du host…</p>
-        <progress id="torrent-progress" value="0" max="1" hidden></progress>
-        <p id="torrent-error"></p>
+        <p id="lobby-error" class="alert" hidden></p>
       </div>
+    </main>
 
-      <h3>Lecteur (mpv)</h3>
-      <div id="player-box" class="box">
-        <button id="open-torrent" disabled>Ouvrir le film téléchargé</button>
-        <button id="open-local">Ouvrir un fichier local…</button>
-        <div id="player-controls" hidden>
-          <button id="p-back">−10 s</button>
-          <button id="p-toggle">Lecture / Pause</button>
-          <button id="p-fwd">+10 s</button>
-          <span id="p-state"></span>
+    <!-- ================= ROOM ================= -->
+    <div id="room" class="room" hidden>
+      <header class="topbar">
+        <div class="brand"><span class="logo sm">▶</span>WatchParty</div>
+        <div class="topbar-mid">
+          <button id="copy" class="code-chip" title="Copier le code">
+            <span class="label">Code</span>
+            <b id="roomCode"></b>
+            <svg
+              id="copy-icon"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+              <path
+                d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+              ></path>
+            </svg>
+          </button>
+          <span id="conn" class="pill"></span>
         </div>
-        <p id="player-error"></p>
-      </div>
+        <button id="leave" class="btn btn-ghost">Quitter</button>
+      </header>
 
-      <pre
-        id="log"
-        style="height: 150px; overflow: auto; border: 1px solid #888"
-      ></pre>
-      <input id="msg" placeholder="Message" />
-      <button id="send">Envoyer</button>
-      <button id="leave">Quitter</button>
+      <div class="stepper">
+        <div class="step" id="st1" data-n="1"><span class="n">1</span>Room</div>
+        <div class="step-line" id="ln1"></div>
+        <div class="step" id="st2" data-n="2">
+          <span class="n">2</span>Téléchargement
+        </div>
+        <div class="step-line" id="ln2"></div>
+        <div class="step" id="st3" data-n="3">
+          <span class="n">3</span>Projection
+        </div>
+      </div>
+      <p id="hint" class="hint"></p>
+
+      <div class="grid">
+        <div class="col">
+          <!-- membres -->
+          <section class="card">
+            <div class="card-head">
+              <h2>Membres</h2>
+              <span id="members-count" class="pill"></span>
+            </div>
+            <ul id="members" class="members"></ul>
+          </section>
+
+          <!-- torrent -->
+          <section class="card">
+            <div class="card-head">
+              <h2>Torrent</h2>
+              <span id="net" class="pill" hidden></span>
+            </div>
+            <div id="host-controls" class="magnet-row" hidden>
+              <input
+                id="magnet"
+                placeholder="Coller un lien magnet…"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button id="magnet-go" class="btn btn-primary">Lancer</button>
+              <button id="torrent-file" class="btn btn-secondary">
+                .torrent…
+              </button>
+            </div>
+            <div id="torrent-empty" class="empty"></div>
+            <div id="torrent-info" hidden>
+              <div id="t-name" class="file-name"></div>
+              <div id="t-barwrap" class="bar big"><i id="t-bar"></i></div>
+              <div id="t-stats" class="stats"></div>
+            </div>
+            <p id="torrent-error" class="alert" hidden></p>
+          </section>
+        </div>
+
+        <div class="col">
+          <!-- projection -->
+          <section class="card">
+            <div class="card-head"><h2>Projection</h2></div>
+            <button
+              id="open-torrent"
+              class="btn btn-primary btn-lg btn-block"
+              disabled
+            >
+              ▶ Regarder le film
+            </button>
+            <p id="watch-hint" class="muted" style="margin-top: 10px"></p>
+
+            <div id="player-controls" hidden>
+              <div class="transport">
+                <button
+                  id="p-back"
+                  class="btn btn-secondary btn-round"
+                  title="Reculer de 10 s"
+                >
+                  −10
+                </button>
+                <button
+                  id="p-toggle"
+                  class="btn btn-primary btn-round"
+                  title="Lecture / Pause"
+                >
+                  ▶
+                </button>
+                <button
+                  id="p-fwd"
+                  class="btn btn-secondary btn-round"
+                  title="Avancer de 10 s"
+                >
+                  +10
+                </button>
+                <div class="bar"><i id="p-bar"></i></div>
+              </div>
+              <div id="p-time" class="time"></div>
+              <p class="tips">
+                Audio et sous-titres sont propres à chacun : dans la fenêtre
+                mpv,
+                <kbd>J</kbd> change les sous-titres et <kbd>#</kbd> la piste
+                audio.
+              </p>
+            </div>
+            <button
+              id="open-local"
+              class="btn btn-ghost"
+              style="margin-top: 10px"
+              hidden
+            >
+              Fichier local (dev)
+            </button>
+            <p id="player-error" class="alert" hidden></p>
+          </section>
+
+          <!-- chat -->
+          <section class="card chat">
+            <div class="card-head"><h2>Discussion</h2></div>
+            <div id="log" class="chat-log"></div>
+            <div class="chat-row">
+              <input
+                id="msg"
+                placeholder="Écrire un message…"
+                autocomplete="off"
+              />
+              <button id="send" class="btn btn-secondary">Envoyer</button>
+            </div>
+          </section>
+        </div>
+      </div>
     </div>
 
     <script>
       const $ = (id) => document.getElementById(id);
-
-      const STATUS = {
-        connecting: "Connexion au réseau…",
-        searching: "Recherche des autres membres…",
+      const el = (tag, cls, text) => {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text != null) e.textContent = text;
+        return e;
       };
 
       const fmt = (n) => {
@@ -127,119 +851,411 @@
         );
       };
 
-      function resetTorrentUI() {
-        $("torrent-text").textContent = "En attente du host…";
-        $("torrent-progress").hidden = true;
-        $("torrent-progress").value = 0;
-        $("torrent-error").textContent = "";
-        $("magnet").value = "";
-        $("open-torrent").disabled = true;
+      const colorFor = (s) => {
+        let h = 0;
+        for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
+        return `linear-gradient(135deg, hsl(${h} 65% 55%), hsl(${(h + 45) % 360} 65% 42%))`;
+      };
+
+      const CONN = {
+        connecting: "Connexion au réseau…",
+        searching: "Recherche des autres membres…",
+        ready: "Connecté",
+      };
+      const NET = {
+        online: ["ok", "Réseau torrent actif"],
+        room: ["warn", "Mode privé · room uniquement"],
+        offline: ["", "🔒 Réseau torrent coupé"],
+      };
+
+      const freshSummary = () => ({
+        allDone: false,
+        done: 0,
+        total: 1,
+        hasTorrent: false,
+        net: "idle",
+        canWatch: false,
+      });
+
+      let isHost = false;
+      let members = [];
+      let summary = freshSummary();
+      let lastT = null;
+      let connStatus = "connecting";
+      let playerOpen = false;
+
+      function setAlert(id, msg) {
+        const n = $(id);
+        n.textContent = msg || "";
+        n.hidden = !msg;
       }
 
-      function resetPlayerUI() {
+      /* ---------- rendu ---------- */
+
+      function renderConn() {
+        const pill = $("conn");
+        const ready = connStatus === "ready";
+        pill.className = "pill" + (ready ? " ok" : "");
+        pill.replaceChildren(
+          el("span", ready ? "dot" : "spinner"),
+          document.createTextNode(CONN[connStatus] ?? ""),
+        );
+      }
+
+      function setStep(id, state) {
+        const s = $(id);
+        s.className = "step " + state;
+        s.firstChild.textContent = state === "done" ? "✓" : s.dataset.n;
+      }
+
+      function renderStepper() {
+        const stage = !summary.hasTorrent
+          ? "wait"
+          : summary.allDone
+            ? "ready"
+            : "download";
+        setStep("st1", "done");
+        setStep("st2", stage === "ready" ? "done" : "active");
+        setStep("st3", stage === "ready" ? "active" : "");
+        $("ln1").className = "step-line done";
+        $("ln2").className = "step-line" + (stage === "ready" ? " done" : "");
+
+        let text;
+        if (stage === "wait") {
+          text = isHost
+            ? "Colle un lien magnet ou choisis un fichier .torrent pour lancer le téléchargement chez tout le monde."
+            : "En attente du host : il va choisir le film.";
+        } else if (stage === "download") {
+          text =
+            summary.total > 1
+              ? `${summary.done}/${summary.total} ont terminé. Le film pourra être lancé quand tout le monde aura fini.`
+              : "Téléchargement en cours…";
+        } else {
+          text = "Tout le monde est prêt. Bon film !";
+        }
+        $("hint").textContent = text;
+      }
+
+      function renderMembers() {
+        const list = $("members");
+        list.replaceChildren();
+        for (const m of members) {
+          const pct =
+            m.phase === "done"
+              ? 100
+              : m.phase === "downloading"
+                ? Math.round(m.progress * 100)
+                : 0;
+
+          const avatar = el("div", "avatar", (m.name[0] || "?").toUpperCase());
+          avatar.style.background = colorFor(m.name);
+
+          const top = el("div", "m-top");
+          top.append(el("span", "m-name", m.name));
+          if (m.host) top.append(el("span", "tag host", "Host"));
+          if (m.me) top.append(el("span", "tag", "Vous"));
+
+          const bar = el("div", "bar" + (m.phase === "done" ? " ok" : ""));
+          const fill = el("i");
+          fill.style.width = pct + "%";
+          bar.append(fill);
+
+          const main = el("div");
+          main.append(top, bar);
+
+          const state = {
+            idle: "En attente",
+            metadata: "Préparation…",
+            downloading: pct + " %",
+            done: "Prêt ✔",
+          }[m.phase];
+          const st = el(
+            "div",
+            "m-state" + (m.phase === "done" ? " ok" : ""),
+            state,
+          );
+
+          const row = el("li", "member");
+          row.append(avatar, main, st);
+          list.append(row);
+        }
+
+        const count = $("members-count");
+        count.textContent = summary.hasTorrent
+          ? `${summary.done}/${summary.total} prêts`
+          : `${members.length} connecté${members.length > 1 ? "s" : ""}`;
+        count.className = "pill" + (summary.allDone ? " ok" : "");
+      }
+
+      function renderTorrent() {
+        const u = lastT;
+        const empty = $("torrent-empty");
+        empty.hidden = !!u;
+        $("torrent-info").hidden = !u;
+
+        // pastille réseau
+        const net = $("net");
+        const n = NET[summary.net];
+        net.hidden = !n;
+        if (n) {
+          net.className = "pill " + n[0];
+          net.textContent = n[1];
+        }
+
+        if (!u) {
+          empty.textContent = isHost
+            ? "Aucun torrent pour l'instant."
+            : "En attente du host…";
+          return;
+        }
+
+        const bar = $("t-bar");
+        const wrap = $("t-barwrap");
+        const stats = $("t-stats");
+        stats.replaceChildren();
+        const add = (label, value) => {
+          const s = el("span");
+          s.append(document.createTextNode(label + " "), el("b", null, value));
+          stats.append(s);
+        };
+
+        if (u.phase === "metadata") {
+          $("t-name").textContent = "Récupération des informations du torrent…";
+          wrap.classList.add("indeterminate");
+          wrap.classList.remove("ok");
+          bar.style.width = "";
+          add("Pairs", String(u.peers ?? 0));
+        } else {
+          wrap.classList.remove("indeterminate");
+          $("t-name").textContent = u.name;
+          bar.style.width = Math.round(u.progress * 100) + "%";
+          wrap.classList.toggle("ok", u.phase === "done");
+          if (u.phase === "downloading") {
+            add("Progression", (u.progress * 100).toFixed(1) + " %");
+            add("Taille", `${fmt(u.downloaded)} / ${fmt(u.length)}`);
+            add("Vitesse", fmt(u.speed) + "/s");
+            add("Pairs", String(u.peers));
+          } else {
+            add("Terminé", "✔ " + fmt(u.length));
+          }
+        }
+      }
+
+      function renderWatch() {
+        const btn = $("open-torrent");
+        btn.disabled = !summary.canWatch || playerOpen;
+        btn.textContent = playerOpen ? "Lecteur ouvert" : "▶ Regarder le film";
+
+        const hint = $("watch-hint");
+        if (!summary.hasTorrent) {
+          hint.textContent = "Aucun film pour le moment.";
+        } else if (!summary.allDone) {
+          const waiting = members
+            .filter((m) => m.phase !== "done")
+            .map((m) => (m.me ? "vous" : m.name));
+          hint.textContent = waiting.length
+            ? "En attente de : " +
+              waiting.slice(0, 3).join(", ") +
+              (waiting.length > 3 ? "…" : "")
+            : "Synchronisation des membres…";
+        } else {
+          hint.textContent = summary.canWatch
+            ? "Tout le monde est prêt, vous pouvez lancer le film."
+            : "Préparation du fichier…";
+        }
+      }
+
+      function renderAll() {
+        renderConn();
+        renderStepper();
+        renderMembers();
+        renderTorrent();
+        renderWatch();
+      }
+
+      /* ---------- navigation ---------- */
+
+      function resetRoomUI() {
+        members = [];
+        summary = freshSummary();
+        lastT = null;
+        playerOpen = false;
+        connStatus = "connecting";
+        $("log").replaceChildren();
         $("player-controls").hidden = true;
-        $("p-state").textContent = "";
-        $("player-error").textContent = "";
+        setAlert("torrent-error", "");
+        setAlert("player-error", "");
+        $("magnet").value = "";
       }
 
-      function enter(code, isHost) {
+      function enter(code, host) {
+        isHost = host;
+        resetRoomUI();
         $("lobby").hidden = true;
         $("room").hidden = false;
         $("roomCode").textContent = code;
-        $("host-controls").hidden = !isHost;
-        resetTorrentUI();
-        resetPlayerUI();
+        $("host-controls").hidden = !host;
+        renderAll();
       }
 
-      $("create").onclick = async () =>
-        enter(await api.createRoom($("name").value), true);
-      $("join").onclick = async () =>
-        enter(await api.joinRoom($("code").value, $("name").value), false);
-      $("send").onclick = () => {
-        api.chat($("msg").value);
-        $("msg").value = "";
+      async function run(fn) {
+        setAlert("lobby-error", "");
+        $("create").disabled = $("join").disabled = true;
+        try {
+          await fn();
+        } catch (e) {
+          setAlert(
+            "lobby-error",
+            e?.message || "Impossible de rejoindre la room.",
+          );
+        } finally {
+          $("create").disabled = $("join").disabled = false;
+        }
+      }
+
+      const pseudo = () => $("name").value.trim() || "Invité";
+
+      $("create").onclick = () =>
+        run(async () => enter(await api.createRoom(pseudo()), true));
+
+      const doJoin = () => {
+        const code = $("code").value.trim();
+        if (!code) return setAlert("lobby-error", "Entre le code de la room.");
+        run(async () => enter(await api.joinRoom(code, pseudo()), false));
       };
+      $("join").onclick = doJoin;
+      $("code").addEventListener(
+        "keydown",
+        (e) => e.key === "Enter" && doJoin(),
+      );
+      $("name").addEventListener(
+        "keydown",
+        (e) => e.key === "Enter" && $("create").click(),
+      );
+
       $("leave").onclick = async () => {
         await api.leave();
         $("room").hidden = true;
         $("lobby").hidden = false;
-        $("peers").innerHTML = "";
-        $("log").textContent = "";
-        resetTorrentUI();
-        resetPlayerUI();
+        resetRoomUI();
       };
 
-      $("magnet-go").onclick = () => {
-        $("torrent-error").textContent = "";
+      $("copy").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText($("roomCode").textContent);
+          const label = $("copy").querySelector(".label");
+          label.textContent = "Copié ✓";
+          setTimeout(() => (label.textContent = "Code"), 1500);
+        } catch {}
+      };
+
+      /* ---------- torrent ---------- */
+
+      const launchMagnet = () => {
+        setAlert("torrent-error", "");
         api.setMagnet($("magnet").value);
       };
+      $("magnet-go").onclick = launchMagnet;
+      $("magnet").addEventListener(
+        "keydown",
+        (e) => e.key === "Enter" && launchMagnet(),
+      );
       $("torrent-file").onclick = () => {
-        $("torrent-error").textContent = "";
+        setAlert("torrent-error", "");
         api.pickTorrentFile();
       };
 
+      /* ---------- lecteur ---------- */
+
       $("open-torrent").onclick = () => {
-        $("player-error").textContent = "";
+        setAlert("player-error", "");
         api.openTorrentInPlayer();
       };
       $("open-local").onclick = () => {
-        $("player-error").textContent = "";
+        setAlert("player-error", "");
         api.openLocalVideo();
       };
       $("p-toggle").onclick = () => api.togglePause();
       $("p-back").onclick = () => api.seekRelative(-10);
       $("p-fwd").onclick = () => api.seekRelative(10);
 
-      api.onPeers((list) => {
-        $("peers").innerHTML = list
-          .map(
-            (p) =>
-              `<li>${p.name.replace(/</g, "&lt;")}${p.host ? " 👑" : ""}</li>`,
-          )
-          .join("");
+      /* ---------- chat ---------- */
+
+      const sendChat = () => {
+        const text = $("msg").value.trim();
+        if (!text) return;
+        api.chat(text);
+        $("msg").value = "";
+      };
+      $("send").onclick = sendChat;
+      $("msg").addEventListener(
+        "keydown",
+        (e) => e.key === "Enter" && sendChat(),
+      );
+
+      /* ---------- événements du processus principal ---------- */
+
+      api.onStatus((s) => {
+        connStatus = s;
+        renderConn();
+      });
+      api.onMembers((list) => {
+        members = list;
+        renderMembers();
+        renderWatch();
+      });
+      api.onSummary((s) => {
+        summary = s;
+        renderAll();
       });
       api.onChat((m) => {
-        $("log").textContent += `${m.from}: ${m.text}\n`;
-      });
-      api.onStatus((s) => {
-        $("status").hidden = s === "ready";
-        $("statusText").textContent = STATUS[s] ?? "";
-      });
-
-      api.onTorrent((u) => {
-        const bar = $("torrent-progress");
-        const text = $("torrent-text");
-        $("open-torrent").disabled = u.phase !== "done";
-        if (u.phase === "metadata") {
-          bar.hidden = true;
-          text.textContent = `Récupération des métadonnées… (${u.peers} peers)`;
-        } else if (u.phase === "downloading") {
-          bar.hidden = false;
-          bar.value = u.progress;
-          text.textContent =
-            `${u.name} — ${(u.progress * 100).toFixed(1)}% — ${fmt(u.downloaded)} / ${fmt(u.length)}` +
-            ` — ${fmt(u.speed)}/s — ${u.peers} peers`;
-        } else if (u.phase === "done") {
-          bar.hidden = false;
-          bar.value = 1;
-          text.textContent = `${u.name} — terminé ✔ (${fmt(u.length)})`;
+        const log = $("log");
+        const line = el("div", "msg" + (m.from === "•" ? " sys" : ""));
+        if (m.from === "•") {
+          line.textContent = "• " + m.text;
+        } else {
+          line.append(
+            el("b", null, m.from),
+            document.createTextNode(" " + m.text),
+          );
         }
+        log.append(line);
+        log.scrollTop = log.scrollHeight;
       });
-      api.onTorrentError((e) => {
-        $("torrent-error").textContent = "Erreur torrent : " + e;
+      api.onTorrent((u) => {
+        lastT = u;
+        renderTorrent();
       });
+      api.onTorrentError((e) =>
+        setAlert("torrent-error", "Erreur torrent : " + e),
+      );
 
       api.onPlayerState((s) => {
+        if (!playerOpen) {
+          playerOpen = true;
+          renderWatch();
+        }
         $("player-controls").hidden = false;
-        $("p-state").textContent =
-          `${s.pause ? "⏸" : "▶"} ${fmtTime(s.pos)} / ${fmtTime(s.duration)}` +
-          (s.buffering ? " (buffering…)" : "") +
-          (s.ended ? " — fin" : "");
+        $("p-toggle").textContent = s.pause ? "▶" : "⏸";
+        $("p-time").textContent =
+          `${fmtTime(s.pos)} / ${fmtTime(s.duration)}` +
+          (s.buffering ? " · mise en mémoire…" : "") +
+          (s.ended ? " · fin" : "");
+        $("p-bar").style.width =
+          (s.duration > 0 ? Math.min(100, (s.pos / s.duration) * 100) : 0) +
+          "%";
       });
-      api.onPlayerClosed(() => resetPlayerUI());
-      api.onPlayerError((e) => {
-        $("player-error").textContent = "Erreur lecteur : " + e;
+      api.onPlayerClosed(() => {
+        playerOpen = false;
+        $("player-controls").hidden = true;
+        renderWatch();
       });
+      api.onPlayerError((e) =>
+        setAlert("player-error", "Erreur lecteur : " + e),
+      );
+
+      api.isDev().then((dev) => ($("open-local").hidden = !dev));
+      renderAll();
     </script>
   </body>
 </html>

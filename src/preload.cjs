@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("api", {
+  isDev: () => ipcRenderer.invoke("app:isDev"),
   createRoom: (name) => ipcRenderer.invoke("room:create", name),
   joinRoom: (code, name) => ipcRenderer.invoke("room:join", code, name),
   chat: (text) => ipcRenderer.invoke("room:chat", text),
@@ -11,7 +12,8 @@ contextBridge.exposeInMainWorld("api", {
   openLocalVideo: () => ipcRenderer.invoke("player:openLocal"),
   togglePause: () => ipcRenderer.invoke("player:toggle"),
   seekRelative: (delta) => ipcRenderer.invoke("player:seekRel", delta),
-  onPeers: (cb) => ipcRenderer.on("room:peers", (_, l) => cb(l)),
+  onMembers: (cb) => ipcRenderer.on("room:members", (_, l) => cb(l)),
+  onSummary: (cb) => ipcRenderer.on("room:summary", (_, s) => cb(s)),
   onChat: (cb) => ipcRenderer.on("room:chat", (_, m) => cb(m)),
   onStatus: (cb) => ipcRenderer.on("room:status", (_, s) => cb(s)),
   onTorrent: (cb) => ipcRenderer.on("torrent:update", (_, u) => cb(u)),

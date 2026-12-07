@@ -63,5 +63,9 @@
     "vendor/mpv-linux/lib/libz.so.1": "6c13931760210e8b391b63a337dfe4071346c4ad6e3827694edb7b6989bb16dd",
     "vendor/mpv-linux/lib/libzstd.so.1": "2b6086dc619ad12d716a5a6a6cec162b7ff9a71bd772b1d07b51751c503afefd",
     "vendor/mpv-linux/mpv": "b786c6b524bf9dc686ee6375c4c25be50c622f1c243e0f2d81fe10c83269811c"
+  },
+  "win": {
+    "vendor/mpv-win/mpv/fonts.conf": "ccb1a61f4b42a150ca9935c164697bd32174a848205f6bc261c22bc56abe47a1",
+    "vendor/mpv-win/mpv.exe": "e2cf44fa4fbce2a5e153a0a547be5274bab4a7ec28896fc6995705f6f0529634"
   }
 }
