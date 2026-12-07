@@ -1,0 +1,10 @@
+This application bundles mpv (https://mpv.io), a free media player licensed
+under the GNU GPL v2 or later. mpv is run as a separate program.
+
+Source code: https://github.com/mpv-player/mpv
+
+Linux binary: compiled from source with mpv-build
+(https://github.com/mpv-player/mpv-build). Exact versions of mpv, FFmpeg,
+libass and libplacebo are listed in BUILD-INFO.txt next to the binary.
+
+Windows binary: unofficial build, see https://mpv.io/installation

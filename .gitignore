@@ -1,3 +1,9 @@
+# Vendor
+vendor/mpv-win/
+vendor/mpv-windows/
+vendor/mpv-linux/
+dist/
+
 # Logs
 logs
 *.log
