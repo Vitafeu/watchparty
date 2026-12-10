@@ -21,7 +21,7 @@ async function call (channel, ...args) {
 }
 
 // Events the interface may subscribe to
-const EVENTS = new Set(['settings', 'library', 'downloads', 'party', 'player', 'toast'])
+const EVENTS = new Set(['settings', 'library', 'downloads', 'party', 'player', 'toast', 'voice'])
 
 contextBridge.exposeInMainWorld('api', {
   /** App version, screen, external links (known sites only). */
@@ -89,6 +89,12 @@ contextBridge.exposeInMainWorld('api', {
     chat: (text) => call('party:chat', text),
     watch: () => call('party:watch')
   },
+  /** Voice chat of the room. */
+  voice: {
+    set: (v) => call('party:voice', v),
+    /** Sends an encoded audio packet (no reply: nothing waits for it). */
+    send: (packet) => ipcRenderer.send('voice:out', packet)
+  },
   /** mpv remote control. */
   player: {
     toggle: () => call('player:toggle'),
@@ -98,7 +104,7 @@ contextBridge.exposeInMainWorld('api', {
   /**
    * Subscribes to an event stream.
    *
-   * @param {'settings'|'library'|'downloads'|'party'|'player'|'toast'} event Event name.
+   * @param {'settings'|'library'|'downloads'|'party'|'player'|'toast'|'voice'} event Event name.
    * @param {(data: *) => void} cb Listener.
    * @returns {() => void} Unsubscribe function.
    * @throws {Error} If the event is unknown.

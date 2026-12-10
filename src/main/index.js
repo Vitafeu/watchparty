@@ -79,6 +79,8 @@ app.whenReady().then(async () => {
     send('toast', { kind: 'ok', text: t('toast.ready', { title }) })
   })
   party.on('state', (s) => send('party', s))
+  party.on('voice-in', (id, data) => send('voice', { id, data }))
+  party.on('voice-leave', (id) => send('voice', { id, left: true }))
   player.on('state', (s) => send('player', { open: true, ...s }))
   player.on('close', () => send('player', { open: false }))
   player.on('error', (e) => send('toast', { kind: 'error', text: e }))

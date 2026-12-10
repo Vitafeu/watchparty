@@ -55,6 +55,7 @@ src/
       room.js                P2P room (Hyperswarm)
       code.js                room codes (with the host's key fingerprint)
       sync.js                play / pause / seek sync
+      (voice)                voice datagrams travel on the room connection (room.js)
       party-torrent.js       shared torrent of the room (cut off once everyone has finished)
     player/mpv.js            mpv control over IPC
   shared/i18n/               translations (en, fr, de, es), shared by main and interface
@@ -62,7 +63,7 @@ src/
   renderer/                  React interface
     src/pages/               Home, Search, Movie, Show (series), Library, Downloads, Watch party, Settings, Onboarding
     src/components/          reusable components
-    src/lib/                 global state, navigation, formatting
+    src/lib/                 global state, navigation, formatting, voice engine and its audio worklets
 test/                        node:test tests of the pure modules
 scripts/                     mpv build, check of the bundled binaries, translation check, reset
 ```
@@ -83,6 +84,21 @@ sources for `Title S01E02` (TV search on Torznab, TV categories on Prowlarr) and
 like a movie; "Whole season" looks for season packs instead (`S01`, `Season 1`, `S01-S03`...).
 From a season pack, only the video files of that season are downloaded, and each one is recognized
 as an episode. The library shows one poster per series, and a watch party plays one episode at a time.
+
+## Voice chat
+
+Each room has a voice chat, built for the lowest possible delay:
+
+- capture at 48 kHz with the system's echo cancellation, noise suppression and gain control,
+  cut into 10 ms frames on the audio thread; a noise gate sends nothing during silence;
+- Opus encoding of each 10 ms frame (WebCodecs, low-delay mode), with no encoder queue;
+- one unreliable encrypted datagram per frame on the room's existing P2P connection
+  (Hyperswarm/UDX): no server, no STUN, and a lost packet is never waited for;
+- per member, a jitter buffer that starts at 20 ms, grows only when the network is late
+  (at most 100 ms), shrinks back when it is calm, and drops audio rather than letting delay build up.
+
+Apart from the network, the delay is about 50 to 70 ms from mouth to ear. Headphones are recommended:
+the sound of the movie (mpv) is not removed from the microphone.
 
 ## Sources
 

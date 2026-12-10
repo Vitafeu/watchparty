@@ -659,3 +659,31 @@ body::after {
 
 /* Selecting the code on the ticket keeps it legible */
 .code-chip b::selection { background: var(--velvet); color: var(--beam); }
+
+/* ---------- Voice chat ---------- */
+.voice { display: flex; flex-direction: column; gap: 12px; }
+.voice.on { box-shadow: inset 3px 0 0 var(--exit); }
+/* "Live" sign, lit like the exit sign of the room */
+.on-air {
+  font-size: 12px; font-weight: 700; color: var(--exit); padding: 2px 9px; border-radius: 999px;
+  border: 1px solid rgba(95, 191, 143, 0.5); text-shadow: 0 0 10px rgba(95, 191, 143, 0.8);
+  animation: on-air 2.4s ease-in-out infinite;
+}
+@keyframes on-air { 50% { opacity: 0.65; } }
+.mic-meter { height: 6px; border-radius: 3px; background: var(--velvet-deep); overflow: hidden; }
+.mic-meter i { display: block; height: 100%; width: 0; background: var(--curtain); transition: width 0.08s linear; }
+.mic-meter i.open { background: var(--exit); }
+.volume { gap: 8px; color: var(--dust); }
+.volume svg { width: 18px; height: 18px; flex: none; }
+.volume input[type='range'] { width: 110px; accent-color: var(--beam); }
+
+/* Members: microphone badge, and a lit ring while someone talks */
+.avatar { position: relative; transition: box-shadow 0.12s; }
+.avatar.speaking { box-shadow: 0 0 0 2px var(--velvet), 0 0 0 4px var(--exit), 0 0 18px rgba(95, 191, 143, 0.6); }
+.avatar .mic {
+  position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--velvet); color: var(--exit);
+  box-shadow: 0 0 0 2px var(--seat);
+}
+.avatar .mic.off { color: var(--alarm); }
+.avatar .mic svg { width: 11px; height: 11px; }

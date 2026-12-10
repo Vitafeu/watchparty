@@ -273,6 +273,12 @@ export function registerIpc (ctx) {
   handle('party:options', (o) => party.setOptions({ guestControl: !!o?.guestControl, autoLaunch: !!o?.autoLaunch }))
   handle('party:chat', (text) => party.chatSend(str(text, 500)))
   handle('party:watch', () => party.watch())
+  handle('party:voice', (v) => party.setVoice({ on: !!v?.on, muted: !!v?.muted }))
+  // Voice packets: fire-and-forget (no reply, no queue), to keep the delay as low as possible
+  ipcMain.on('voice:out', (e, data) => {
+    if (!trusted(e) || !(data instanceof Uint8Array) || data.byteLength > 1200) return
+    party.voiceSend(data)
+  })
 
   // --- Player ---
   /**

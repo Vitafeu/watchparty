@@ -2,12 +2,13 @@
  * @file Watch party page: lobby (create / join), then the room.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { img, fmtBytes, fmtSpeed, fmtPercent, colorFor, epLabel } from '../lib/format.js'
 import { Empty, Progress, Spinner, Toggle } from '../components/ui.jsx'
-import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm } from '../components/Icons.jsx'
+import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm, IconMic, IconMicOff, IconHeadphones } from '../components/Icons.jsx'
+import { voice, SPEAKING } from '../lib/voice.js'
 
 const NET_KIND = { online: 'ok', room: 'warn', offline: '' }
 
@@ -50,6 +51,108 @@ function Lobby () {
   )
 }
 
+/** @returns {object} State of the voice engine, kept up to date. */
+const useVoice = () => useSyncExternalStore((fn) => voice.subscribe(fn), () => voice.getState())
+
+/**
+ * @param {object} m Member.
+ * @param {object} vs Voice engine state.
+ * @returns {boolean} True if the member is talking right now.
+ */
+function speaking (m, vs) {
+  if (!m.voice?.on || m.voice.muted || !vs.running) return false
+  return m.me ? vs.me.open : (vs.peers[m.id]?.level ?? 0) > SPEAKING
+}
+
+/**
+ * Voice chat of the room: join, mute, choose the microphone, volume.
+ * The audio goes directly from member to member, in 10 ms packets.
+ */
+function VoicePanel () {
+  const { api, toast, t } = useStore()
+  const vs = useVoice()
+  const [busy, setBusy] = useState(false)
+  const [mics, setMics] = useState([])
+  const [mic, setMic] = useState(() => { try { return localStorage.getItem('wp.mic') || '' } catch { return '' } })
+  const [volume, setVolume] = useState(1)
+
+  useEffect(() => {
+    if (!vs.running) return
+    navigator.mediaDevices.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === 'audioinput'))).catch(() => {})
+  }, [vs.running])
+
+  const explain = (e) =>
+    toast('error', e?.name === 'NotAllowedError' ? t('voice.denied')
+      : e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError' ? t('voice.noMic')
+        : e?.message === 'unsupported' ? t('voice.unsupported') : e?.message ?? String(e))
+
+  const join = async (deviceId = mic) => {
+    setBusy(true)
+    try {
+      await voice.start(deviceId || undefined)
+      voice.setVolume(volume)
+      voice.setMuted(false)
+      await api.voice.set({ on: true, muted: false })
+    } catch (e) {
+      await voice.stop()
+      explain(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const leave = async () => {
+    await api.voice.set({ on: false, muted: false }).catch(() => {})
+    await voice.stop()
+  }
+  const mute = async () => {
+    const m = !vs.muted
+    voice.setMuted(m)
+    await api.voice.set({ on: true, muted: m }).catch(() => {})
+  }
+  const changeMic = async (id) => {
+    setMic(id)
+    try { localStorage.setItem('wp.mic', id) } catch {}
+    if (vs.running) await join(id)
+  }
+
+  if (!vs.running) {
+    return (
+      <section className="card voice">
+        <div className="card-title">{t('voice.title')}</div>
+        <p className="muted small">{t('voice.intro')}</p>
+        <button className="btn btn-primary" disabled={busy} onClick={() => join()}><IconMic />{t('voice.join')}</button>
+      </section>
+    )
+  }
+
+  return (
+    <section className="card voice on">
+      <div className="card-title">
+        {t('voice.title')}
+        <span className="on-air" aria-hidden="true">{t('voice.onAir')}</span>
+      </div>
+      <div className="row">
+        <button className={'btn ' + (vs.muted ? 'btn-danger' : 'btn-ghost')} onClick={mute} aria-pressed={vs.muted}>
+          {vs.muted ? <IconMicOff /> : <IconMic />}{vs.muted ? t('voice.unmute') : t('voice.mute')}
+        </button>
+        <div className="mic-meter grow" aria-hidden="true"><i style={{ width: `${Math.min(100, (vs.me.level ?? 0) * 900)}%` }} className={vs.me.open ? 'open' : ''} /></div>
+        <button className="btn btn-ghost" onClick={leave}>{t('voice.leave')}</button>
+      </div>
+      <div className="row">
+        <select className="input grow" value={mic} onChange={(e) => changeMic(e.target.value)} aria-label={t('voice.mic')}>
+          <option value="">{t('voice.defaultMic')}</option>
+          {mics.filter((d) => d.deviceId && d.deviceId !== 'default').map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId.slice(0, 8)}</option>)}
+        </select>
+        <label className="row volume" title={t('voice.volume')}>
+          <IconHeadphones />
+          <input type="range" min="0" max="2" step="0.05" value={volume} onChange={(e) => { const v = Number(e.target.value); setVolume(v); voice.setVolume(v) }} aria-label={t('voice.volume')} />
+        </label>
+      </div>
+      <p className="faint small">{t('voice.hint')}</p>
+    </section>
+  )
+}
+
 /**
  * Room members with their download progress.
  *
@@ -57,6 +160,7 @@ function Lobby () {
  */
 function Members ({ party }) {
   const { t } = useStore()
+  const vs = useVoice()
   return (
     <ul className="members">
       {party.members.map((m) => {
@@ -66,7 +170,13 @@ function Members ({ party }) {
             : t('party.member.' + m.phase)
         return (
           <li key={m.id} className="member">
-            <div className="avatar" style={{ background: colorFor(m.name) }}>{(m.name[0] || '?').toUpperCase()}</div>
+            <div
+              className={'avatar' + (speaking(m, vs) ? ' speaking' : '')}
+              style={{ background: colorFor(m.name) }}
+            >
+              {(m.name[0] || '?').toUpperCase()}
+              {m.voice?.on && <span className={'mic' + (m.voice.muted ? ' off' : '')} title={m.voice.muted ? t('voice.muted') : t('voice.inVoice')}>{m.voice.muted ? <IconMicOff /> : <IconMic />}</span>}
+            </div>
             <div style={{ minWidth: 0 }}>
               <div className="m-top">
                 <span className="m-name">{m.name}</span>
@@ -254,6 +364,8 @@ function Room ({ party }) {
         </div>
 
         <div className="party-col">
+          <VoicePanel />
+
           <section className="card">
             <div className="card-title">{t('party.screening')}</div>
             <button className="btn btn-primary btn-lg btn-block" disabled={!s.canWatch || party.watching || busy} onClick={() => run(() => api.party.watch())}>

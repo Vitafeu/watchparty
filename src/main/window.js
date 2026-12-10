@@ -14,13 +14,20 @@ const here = import.meta.dirname
  * @returns {Electron.BrowserWindow} The window, shown once its first frame is ready.
  */
 export function createMainWindow () {
-  // No web permission, except copying the room code to the clipboard
-  const allowed = (perm) => perm === 'clipboard-sanitized-write'
-  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed(perm)))
-  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed(perm))
+  let win = null
+  // No web permission, except copying the room code to the clipboard and the microphone
+  // (voice chat), and only for the app page: never the camera or the screen
+  const allowed = (wc, perm, details = {}) => {
+    if (perm === 'clipboard-sanitized-write') return true
+    if (perm !== 'media' || wc !== win?.webContents) return false
+    const types = details.mediaTypes ?? (details.mediaType ? [details.mediaType] : [])
+    return types.length > 0 && types.every((t) => t === 'audio')
+  }
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) => cb(allowed(wc, perm, details)))
+  session.defaultSession.setPermissionCheckHandler((wc, perm, _origin, details) => allowed(wc, perm, details))
   session.defaultSession.on('will-download', (e) => e.preventDefault())
 
-  const win = new BrowserWindow({
+  win = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 980,

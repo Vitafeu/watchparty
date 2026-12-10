@@ -5,6 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { translate } from '../../../shared/i18n/index.js'
 import { setFormatLanguage } from './format.js'
+import { voice } from './voice.js'
 
 const api = window.api
 const StoreCtx = createContext(null)
@@ -61,6 +62,11 @@ export function StoreProvider ({ children }) {
     ]
     return () => offs.forEach((off) => off())
   }, [toast, refreshInfo])
+
+  // Leaving the room also leaves the voice chat and releases the microphone
+  useEffect(() => {
+    if (!party?.active) voice.stop()
+  }, [party?.active])
 
   const value = useMemo(
     () => ({ api, t, lang, settings, setSettings, info, refreshInfo, library, downloads, party, player, toasts, toast }),

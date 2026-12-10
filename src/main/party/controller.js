@@ -71,6 +71,8 @@ const formatAddr = (ip, port) => (ip.includes(':') ? `[${ip}]:${port}` : `${ip}:
  * Watch party logic, shared by the host and the guests.
  *
  * @fires PartyController#state With {@link PartyController#snapshot} whenever it changes.
+ * @fires PartyController#voice-in `(memberId, packet)` for every voice packet to play.
+ * @fires PartyController#voice-leave With the id of a member who left the room.
  */
 export class PartyController extends EventEmitter {
   /**
@@ -117,6 +119,8 @@ export class PartyController extends EventEmitter {
     this.lastPeers = []
     this.peerStates = new Map()
     this.peerWatching = new Map()
+    this.peerVoice = new Map() // id -> { on, muted }
+    this.myVoice = { on: false, muted: false }
     this.myState = { ih: null, phase: 'idle', progress: 0 }
     this.myWatching = false
     this.summary = { allDone: false, done: 0, total: 1, hasTorrent: false }
@@ -211,7 +215,8 @@ export class PartyController extends EventEmitter {
         me,
         phase: s?.phase ?? 'idle',
         progress: s?.progress ?? 0,
-        watching: me ? this.myWatching : !!this.peerWatching.get(p.id)
+        watching: me ? this.myWatching : !!this.peerWatching.get(p.id),
+        voice: me ? { ...this.myVoice } : this.peerVoice.get(p.id) ?? { on: false, muted: false }
       }
     })
   }
@@ -384,6 +389,12 @@ export class PartyController extends EventEmitter {
       this.torrents.removePeer(id)
       this.peerStates.delete(id)
       this.peerWatching.delete(id)
+      this.peerVoice.delete(id)
+      this.emit('voice-leave', id)
+    })
+    // Voice packets go straight to the interface, only between members who are both in voice
+    room.on('voice', (peer, buf) => {
+      if (this.myVoice.on && this.peerVoice.get(peer.id)?.on) this.emit('voice-in', peer.id, buf)
     })
     this.sync.on('remote', ({ name: who, kind, pos }) => this.#say('•', t('party.remote.' + kind, { name: who, time: fmtTime(pos) })))
     room.on('msg', (peer, m) => this.#onMessage(peer, m))
@@ -416,9 +427,16 @@ export class PartyController extends EventEmitter {
         room.sendTo(peer.id, { t: 'tport', port: TORRENT_PORT })
         room.sendTo(peer.id, this.#progMsg())
         room.sendTo(peer.id, { t: 'watching', watching: this.myWatching })
+        room.sendTo(peer.id, { t: 'voice', ...this.myVoice })
         if (room.host) {
           room.sendTo(peer.id, { t: 'options', options: this.options })
           if (this.currentSource) room.sendTo(peer.id, this.currentSource)
+        }
+        break
+      case 'voice':
+        if (typeof m.on === 'boolean' && typeof m.muted === 'boolean') {
+          this.peerVoice.set(peer.id, { on: m.on, muted: m.muted })
+          this.#push()
         }
         break
       case 'options':
@@ -650,6 +668,32 @@ export class PartyController extends EventEmitter {
     await this.player.open(this.readyPath, { title: w?.episode ? `${title} S${pad(w.season)}E${pad(w.episode)}` : title })
     this.#setWatching(true)
     if (this.room?.host && this.options.autoLaunch) this.room.broadcast({ t: 'launch' })
+  }
+
+  /**
+   * Joins or leaves the voice chat, or mutes the microphone, and tells the room.
+   *
+   * @param {{ on: boolean, muted: boolean }} v New voice state.
+   * @returns {{ on: boolean, muted: boolean }} Current state.
+   */
+  setVoice (v) {
+    if (!this.room) return { on: false, muted: false }
+    this.myVoice = { on: !!v.on, muted: !!v.muted }
+    this.room.broadcast({ t: 'voice', ...this.myVoice })
+    this.#push()
+    return { ...this.myVoice }
+  }
+
+  /**
+   * Sends a voice packet from the microphone to the members who are in voice.
+   *
+   * @param {Uint8Array} buf Encoded audio packet.
+   */
+  voiceSend (buf) {
+    if (!this.room || !this.myVoice.on || this.myVoice.muted) return
+    const ids = []
+    for (const [id, v] of this.peerVoice) if (v.on) ids.push(id)
+    if (ids.length) this.room.sendVoice(buf, ids)
   }
 
   /** @returns {boolean} True if we may control playback. */

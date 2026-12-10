@@ -21,6 +21,12 @@ const RATE_BURST = 60 // messages tolerated in a row
 const RATE_PER_SEC = 25 // then average rate
 const MAX_DROPPED = 500 // refused messages before the connection is closed
 
+// Voice: unreliable datagrams on the same encrypted connection (no retransmission, so no
+// waiting for a lost packet). 10 ms frames make 100 packets per second.
+const VOICE_MAX_BYTES = 1200
+const VOICE_BURST = 200
+const VOICE_PER_SEC = 150
+
 // Control and text-direction characters (fake names, fake messages)
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g
 /**
@@ -60,6 +66,7 @@ export function warmUp () {
  * @fires Room#chat `{ from, text }` for every chat message, including our own.
  * @fires Room#msg `(peer, message)` for every other message.
  * @fires Room#leave With the id of a member who left.
+ * @fires Room#voice `(peer, datagram)` for every voice packet received.
  */
 export class Room extends EventEmitter {
   constructor () {
@@ -202,6 +209,18 @@ export class Room extends EventEmitter {
       }
     })
     conn.on('error', (e) => this.#log(`connection error: ${e.message}`))
+
+    // Voice datagrams, with their own rate limit
+    let vTokens = VOICE_BURST
+    let vLast = Date.now()
+    conn.on('message', (buf) => {
+      const now = Date.now()
+      vTokens = Math.min(VOICE_BURST, vTokens + ((now - vLast) / 1000) * VOICE_PER_SEC)
+      vLast = now
+      if (vTokens < 1 || buf.byteLength > VOICE_MAX_BYTES) return
+      vTokens -= 1
+      this.emit('voice', peer, buf)
+    })
     conn.on('close', () => {
       if (this.peers.get(id) !== peer) return
       this.peers.delete(id)
@@ -257,6 +276,23 @@ export class Room extends EventEmitter {
    * @param {string} id Member id (hex public key).
    * @param {object} msg Message.
    */
+  /**
+   * Sends a voice datagram to some members. Unreliable and unordered: a lost packet is
+   * never resent, which is what keeps the delay low.
+   *
+   * @param {Uint8Array} buf Voice packet (at most 1200 bytes).
+   * @param {Iterable<string>} ids Members to send it to.
+   */
+  sendVoice (buf, ids) {
+    if (buf.byteLength > VOICE_MAX_BYTES) return
+    for (const id of ids) {
+      const p = this.peers.get(id)
+      if (p && !p.conn.destroyed) {
+        try { p.conn.trySend(buf) } catch {}
+      }
+    }
+  }
+
   sendTo (id, msg) {
     const p = this.peers.get(id)
     if (p) this.#send(p, msg)
