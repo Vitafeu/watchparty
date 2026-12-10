@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { parseRelease } from '../media/release.js'
+import { t } from '../i18n.js'
 
 const HASH_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/
 const META_DIR = '.watchparty'
@@ -26,7 +27,7 @@ export function cleanMeta (m = {}) {
   return {
     mediaType: 'movie',
     tmdbId: Number.isInteger(m.tmdbId) && m.tmdbId > 0 ? m.tmdbId : null,
-    title: s(m.title, 200) || 'Sans titre',
+    title: s(m.title, 200) || t('library.untitled'),
     originalTitle: s(m.originalTitle, 200),
     year: Number.isInteger(m.year) && m.year > 1880 && m.year < 2100 ? m.year : null,
     overview: s(m.overview, 2000),
@@ -113,7 +114,7 @@ export class Library extends EventEmitter {
 
   /** Crée ou met à jour un film ; écrit aussi le meta.json à côté des fichiers */
   async upsert (infoHash, patch) {
-    if (!HASH_RE.test(infoHash)) throw new Error('Infohash invalide')
+    if (!HASH_RE.test(infoHash)) throw new Error(t('err.invalidId'))
     const prev = this.items.get(infoHash)
     const item = {
       infoHash,
@@ -181,6 +182,42 @@ export class Library extends EventEmitter {
         lastPlayedAt: it.lastPlayedAt ?? null,
         available: it.status === 'done' && !!this.videoPath(it.infoHash)
       }))
+  }
+
+  /**
+   * Espace disque : taille réelle de chaque film (fichier vidéo sur le disque),
+   * total utilisé, et espace libre / total du disque qui contient le dossier des films.
+   */
+  async diskUsage () {
+    const items = {}
+    let used = 0
+    for (const it of this.items.values()) {
+      if (!it.filePath) continue
+      const p = path.resolve(it.dir, it.filePath)
+      if (!inside(it.dir, p)) continue
+      try {
+        const st = await fsp.stat(p)
+        // les fichiers en cours de téléchargement peuvent être creux : on compte les blocs réellement écrits si possible
+        const size = st.blocks ? Math.min(st.size, st.blocks * 512) : st.size
+        items[it.infoHash] = size
+        used += size
+      } catch {}
+    }
+    let free = 0
+    let total = 0
+    const dir = this.settings.get().downloadDir
+    for (let d = dir; d; d = path.dirname(d)) {
+      try {
+        const fs0 = await fsp.statfs(d)
+        free = fs0.bavail * fs0.bsize
+        total = fs0.blocks * fs0.bsize
+        break
+      } catch {}
+      if (path.dirname(d) === d) break
+    }
+    // lettre du lecteur sous Windows (« D: ») ; pas de nom utile ailleurs
+    const drive = process.platform === 'win32' ? path.parse(dir).root.replace(/\\$/, '') : null
+    return { used, free, total, drive, items }
   }
 
   /** Supprime de la librairie, et du disque si demandé */

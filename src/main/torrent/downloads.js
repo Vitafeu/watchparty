@@ -6,6 +6,7 @@ import WebTorrent from 'webtorrent'
 import { EventEmitter } from 'node:events'
 import { destroyAsync, pickMainFile } from './util.js'
 import { infoHashFromMagnet } from '../sources/magnet.js'
+import { t } from '../i18n.js'
 
 export class DownloadManager extends EventEmitter {
   constructor ({ settings, library }) {
@@ -100,11 +101,11 @@ export class DownloadManager extends EventEmitter {
   /** Reprend un téléchargement en pause, depuis le .torrent sauvegardé (ou le magnet) */
   async resume (infoHash) {
     const item = this.library.get(infoHash)
-    if (!item) throw new Error('Film introuvable')
+    if (!item) throw new Error(t('err.notInLibrary'))
     if (this.active.has(infoHash)) return
     const torrent = await this.library.torrentFile(infoHash)
     const src = torrent ? { torrent } : item.magnet ? { magnet: item.magnet } : null
-    if (!src) throw new Error('Aucune source sauvegardée pour reprendre ce téléchargement')
+    if (!src) throw new Error(t('err.noResumeSource'))
     // le film reste dans le dossier où il a commencé
     await this.start(src, { meta: item.meta, release: item.release, dir: item.dir })
   }

@@ -3,6 +3,7 @@
 // ou le jeton de lecture (v4, commence par "eyJ").
 
 import { fetchJson } from './http.js'
+import { t } from '../i18n.js'
 
 const BASE = 'https://api.themoviedb.org/3'
 const TTL = 10 * 60 * 1000
@@ -38,7 +39,7 @@ export class Tmdb {
 
   async #get (path, params = {}) {
     const { apiKey, language } = this.settings.get().tmdb
-    if (!apiKey) throw new Error('Clé TMDB manquante : ajoute-la dans les options.')
+    if (!apiKey) throw new Error(t('err.tmdbMissing'))
     const u = new URL(BASE + path)
     u.searchParams.set('language', language)
     for (const [k, v] of Object.entries(params)) u.searchParams.set(k, String(v))
@@ -55,7 +56,7 @@ export class Tmdb {
       if (this.cache.size > 300) this.cache.delete(this.cache.keys().next().value)
       return data
     } catch (e) {
-      if (/HTTP 401/.test(e.message)) throw new Error('Clé TMDB refusée : vérifie-la dans les options.')
+      if (/HTTP 401/.test(e.message)) throw new Error(t('err.tmdbRejected'))
       throw e
     }
   }
@@ -102,7 +103,7 @@ export class Tmdb {
   }
 
   async movie (id) {
-    if (!Number.isInteger(id) || id <= 0) throw new Error('Film invalide')
+    if (!Number.isInteger(id) || id <= 0) throw new Error(t('err.invalidMovie'))
     const m = await this.#get(`/movie/${id}`, { append_to_response: 'credits,recommendations' })
     return {
       ...mapMovie(m),

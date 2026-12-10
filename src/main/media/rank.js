@@ -72,14 +72,14 @@ export function scoreRelease (release, { target, prefs = {} }) {
   const reasons = []
   let score = 0
 
-  if (p.source === 'cam') return { score: -1000, reasons: ['Copie filmée en salle'] }
+  if (p.source === 'cam') return { score: -1000, reasons: [{ key: 'reason.cam' }] }
 
   // santé du torrent
   const seeders = Number.isFinite(release.seeders) ? release.seeders : null
   if (seeders === 0) score -= 500
   else if (seeders !== null) {
     score += Math.min(40, Math.log2(seeders + 1) * 6)
-    if (seeders >= 50) reasons.push('Très partagé')
+    if (seeders >= 50) reasons.push({ key: 'reason.seeded' })
   }
 
   // résolution vs écran
@@ -87,7 +87,7 @@ export function scoreRelease (release, { target, prefs = {} }) {
     const steps = RESOLUTIONS.indexOf(p.resolution) - RESOLUTIONS.indexOf(target)
     if (steps === 0) {
       score += 30
-      reasons.push(`${p.resolution === 2160 ? '4K' : p.resolution + 'p'}, adapté à ton écran`)
+      reasons.push({ key: 'reason.screenFit', vars: { res: p.resolution } })
     } else if (steps > 0) {
       score += 30 - 12 * steps // plus lourd sans gain visible
     } else {
@@ -98,7 +98,7 @@ export function scoreRelease (release, { target, prefs = {} }) {
   // langue
   const ls = langScore(p.languages, prefs.audioLang)
   score += ls
-  if (ls >= 20) reasons.push('Dans ta langue')
+  if (ls >= 20) reasons.push({ key: 'reason.language' })
 
   // qualité de la source et du codec
   score += SOURCE_SCORE[p.source] ?? 0

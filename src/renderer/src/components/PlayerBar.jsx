@@ -5,7 +5,7 @@ import { Progress } from './ui.jsx'
 import { IconPause, IconPlay, IconRewind, IconForward, IconStop, IconLock } from './Icons.jsx'
 
 export default function PlayerBar () {
-  const { api, player, party } = useStore()
+  const { api, player, party, t } = useStore()
   const [run] = useAction()
   if (!player.open) return null
   const locked = party?.active && !party.canControl
@@ -13,18 +13,18 @@ export default function PlayerBar () {
 
   return (
     <div className="playerbar">
-      <button className="btn btn-icon round" disabled={locked} title="Reculer de 10 s" onClick={() => run(() => api.player.seekRelative(-10))}><IconRewind /></button>
-      <button className="btn btn-primary btn-icon round" disabled={locked} title="Lecture / pause" onClick={() => run(() => api.player.toggle())}>
+      <button className="btn btn-icon round" disabled={locked} title={t('player.back10')} onClick={() => run(() => api.player.seekRelative(-10))}><IconRewind /></button>
+      <button className="btn btn-primary btn-icon round" disabled={locked} title={t('player.playPause')} onClick={() => run(() => api.player.toggle())}>
         {player.pause ? <IconPlay /> : <IconPause />}
       </button>
-      <button className="btn btn-icon round" disabled={locked} title="Avancer de 10 s" onClick={() => run(() => api.player.seekRelative(10))}><IconForward /></button>
+      <button className="btn btn-icon round" disabled={locked} title={t('player.forward10')} onClick={() => run(() => api.player.seekRelative(10))}><IconForward /></button>
       <Progress value={ratio} />
       <span className="time">
         {fmtTime(player.pos)} / {fmtTime(player.duration)}
-        {player.buffering ? ' · chargement' : ''}
+        {player.buffering ? ' · ' + t('player.buffering') : ''}
       </span>
-      {locked && <span className="pill warn" title="Le host contrôle la lecture"><IconLock width={12} height={12} />Host</span>}
-      <button className="btn btn-icon round" title="Fermer le lecteur" onClick={() => run(() => api.player.stop())}><IconStop /></button>
+      {locked && <span className="pill warn" title={t('player.hostControls')}><IconLock width={12} height={12} />{t('party.host')}</span>}
+      <button className="btn btn-icon round" title={t('player.close')} onClick={() => run(() => api.player.stop())}><IconStop /></button>
     </div>
   )
 }

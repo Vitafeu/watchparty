@@ -52,7 +52,8 @@ contextBridge.exposeInMainWorld('api', {
     play: (ih) => call('library:play', ih),
     reveal: (ih) => call('library:reveal', ih),
     remove: (ih, deleteFiles) => call('library:remove', ih, deleteFiles),
-    openFolder: () => call('library:openFolder')
+    openFolder: () => call('library:openFolder'),
+    disk: () => call('library:disk')
   },
   party: {
     state: () => call('party:state'),

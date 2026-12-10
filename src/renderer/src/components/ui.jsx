@@ -1,6 +1,7 @@
 // Petits composants réutilisables
 import { useEffect } from 'react'
 import { IconFilm } from './Icons.jsx'
+import { useT } from '../lib/store.jsx'
 
 export function Progress ({ value = 0, ok = false, large = false, indeterminate = false }) {
   const cls = ['bar', ok && 'ok', large && 'lg', indeterminate && 'indeterminate'].filter(Boolean).join(' ')
@@ -13,8 +14,9 @@ export function Progress ({ value = 0, ok = false, large = false, indeterminate 
 
 export const Spinner = ({ large }) => <span className={'spinner' + (large ? ' lg' : '')} />
 
-export function Loading ({ text = 'Chargement…' }) {
-  return <div className="loading"><Spinner large />{text}</div>
+export function Loading ({ text }) {
+  const t = useT()
+  return <div className="loading"><Spinner large />{text ?? t('common.loading')}</div>
 }
 
 export function Empty ({ icon: Icon = IconFilm, title, children, action }) {

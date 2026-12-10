@@ -344,3 +344,16 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
   .movie-head { grid-template-columns: 170px 1fr; }
   .best { grid-template-columns: 1fr; }
 }
+
+/* ---------- espace disque (librairie) ---------- */
+.storage { display: flex; flex-direction: column; gap: 12px; }
+.storage-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-end; }
+.storage-big { font-size: 22px; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.storage-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: #0c0e14; border: 1px solid #1c2030; }
+.storage-bar i { display: block; height: 100%; }
+.s-movies { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.s-other { background: #3a4052; }
+.s-free { background: #0c0e14; border: 1px solid #2a2f3e; }
+.storage-legend { display: flex; gap: 18px; flex-wrap: wrap; }
+.storage-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.storage-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }

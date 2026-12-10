@@ -1,14 +1,34 @@
-// Premier lancement : avertissement, dossier, sources, TMDB, préférences
+// Premier lancement : langue et avertissement, dossier, sources, TMDB, préférences
 import { useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
+import { LANGUAGES } from '../../../shared/i18n/index.js'
 import SourceEditor from '../components/SourceEditor.jsx'
 import { Field, Spinner } from '../components/ui.jsx'
-import { IconFolder, IconCheck } from '../components/Icons.jsx'
+import { IconFolder, IconCheck, IconGlobe } from '../components/Icons.jsx'
 
 const STEPS = 5
 
+/** Choix de la langue de l'application */
+export function LanguageSelect () {
+  const { api, settings, setSettings, t } = useStore()
+  const [run] = useAction()
+  return (
+    <label className="row" style={{ gap: 10 }}>
+      <IconGlobe width={18} height={18} style={{ color: 'var(--muted)', flex: 'none' }} />
+      <select
+        className="input"
+        aria-label={t('settings.language')}
+        value={settings.ui.language}
+        onChange={(e) => run(async () => setSettings(await api.settings.update({ ui: { language: e.target.value } })))}
+      >
+        {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+      </select>
+    </label>
+  )
+}
+
 export function TmdbKeyField ({ compact = false }) {
-  const { api, settings, setSettings, toast } = useStore()
+  const { api, settings, setSettings, toast, t } = useStore()
   const [key, setKey] = useState('')
   const [checking, setChecking] = useState(false)
 
@@ -18,7 +38,7 @@ export function TmdbKeyField ({ compact = false }) {
       await api.catalog.testKey(key)
       setSettings(await api.settings.update({ tmdb: { apiKey: key } }))
       setKey('')
-      toast('ok', 'Clé TMDB enregistrée')
+      toast('ok', t('tmdb.saved'))
     } catch (e) {
       toast('error', e.message)
     } finally {
@@ -28,24 +48,24 @@ export function TmdbKeyField ({ compact = false }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {settings.tmdb.hasKey && <span className="pill ok" style={{ alignSelf: 'flex-start' }}><IconCheck width={12} height={12} />Clé configurée</span>}
+      {settings.tmdb.hasKey && <span className="pill ok" style={{ alignSelf: 'flex-start' }}><IconCheck width={12} height={12} />{t('tmdb.configured')}</span>}
       <div className="row">
         <input
           className="input"
           type="password"
-          placeholder={settings.tmdb.hasKey ? 'Remplacer la clé…' : 'Clé API (v3) ou jeton de lecture (v4)'}
+          placeholder={settings.tmdb.hasKey ? t('tmdb.replacePlaceholder') : t('tmdb.keyPlaceholder')}
           value={key}
           onChange={(e) => setKey(e.target.value)}
           spellCheck={false}
         />
         <button className="btn btn-primary" disabled={!key.trim() || checking} onClick={save}>
-          {checking ? <Spinner /> : null}Vérifier
+          {checking ? <Spinner /> : null}{t('common.verify')}
         </button>
       </div>
       {!compact && (
         <div className="small muted">
-          Gratuit : crée un compte sur TMDB, puis Paramètres → API.{' '}
-          <a href="#" onClick={(e) => { e.preventDefault(); api.app.openExternal('https://www.themoviedb.org/settings/api') }}>Ouvrir la page TMDB</a>
+          {t('tmdb.howTo')}{' '}
+          <a href="#" onClick={(e) => { e.preventDefault(); api.app.openExternal('https://www.themoviedb.org/settings/api') }}>{t('tmdb.openPage')}</a>
         </div>
       )}
     </div>
@@ -53,77 +73,68 @@ export function TmdbKeyField ({ compact = false }) {
 }
 
 export default function Onboarding () {
-  const { api, settings, setSettings } = useStore()
+  const { api, settings, setSettings, t } = useStore()
   const [step, setStep] = useState(0)
   const [agreed, setAgreed] = useState(false)
   const [nickname, setNickname] = useState(settings.party.nickname)
-  const [lang, setLang] = useState(settings.prefs.audioLang)
+  const [audio, setAudio] = useState(null) // null = valeur des réglages (suit la langue choisie)
   const [run, busy] = useAction()
+  const audioLang = audio ?? settings.prefs.audioLang
 
   const finish = () =>
     run(async () => {
-      setSettings(await api.settings.update({ onboarded: true, party: { nickname }, prefs: { audioLang: lang } }))
+      setSettings(await api.settings.update({ onboarded: true, party: { nickname }, prefs: { audioLang } }))
     })
 
   const pages = [
     <>
-      <div className="logo" style={{ width: 52, height: 52, fontSize: 20, borderRadius: 15 }}>▶</div>
-      <h2>Bienvenue dans WatchParty</h2>
-      <p className="muted">
-        Cherche des films, télécharge-les dans la meilleure qualité pour ton écran, et regarde-les seul ou à plusieurs,
-        parfaitement synchronisés, chacun avec sa propre copie.
-      </p>
-      <div className="legal">
-        WatchParty ne fournit aucun film et n'est lié à aucun site. C'est toi qui choisis les sources où chercher.
-        Tu es responsable de leur légalité et du respect du droit d'auteur dans ton pays : utilise des sources
-        dont le contenu est libre de droits ou que tu as le droit de télécharger.
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div className="logo" style={{ width: 52, height: 52, fontSize: 20, borderRadius: 15 }}>▶</div>
+        <div style={{ width: 200 }}><LanguageSelect /></div>
       </div>
+      <h2>{t('onb.welcome.title')}</h2>
+      <p className="muted">{t('onb.welcome.text')}</p>
+      <div className="legal">{t('onb.welcome.legal')}</div>
       <label className="row" style={{ cursor: 'pointer' }}>
         <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-        <span>J'ai compris</span>
+        <span>{t('onb.welcome.agree')}</span>
       </label>
     </>,
     <>
-      <h2>Où ranger les films ?</h2>
-      <p className="muted">Les films téléchargés et leurs informations (affiche, titre, source) iront dans ce dossier.</p>
+      <h2>{t('onb.folder.title')}</h2>
+      <p className="muted">{t('onb.folder.text')}</p>
       <div className="row">
         <div className="input mono grow" style={{ fontSize: 13 }}>{settings.downloadDir}</div>
         <button className="btn" onClick={() => run(async () => setSettings(await api.settings.pickDownloadDir()))}>
-          <IconFolder />Changer
+          <IconFolder />{t('common.change')}
         </button>
       </div>
     </>,
     <>
-      <h2>Tes sources</h2>
-      <p className="muted">
-        Le plus simple : installe Prowlarr, ajoute-y tes indexeurs, puis clique sur « Connecter Prowlarr ». WatchParty le
-        trouve tout seul. Tu peux aussi ajouter un site web ou un flux Torznab.
-      </p>
+      <h2>{t('onb.sources.title')}</h2>
+      <p className="muted">{t('onb.sources.text')}</p>
       <SourceEditor />
     </>,
     <>
-      <h2>Affiches et films populaires</h2>
-      <p className="muted">
-        Les affiches, résumés et listes de films populaires viennent de TMDB, une base de films publique. Il faut une clé
-        gratuite. Sans clé, tu pourras quand même chercher directement sur tes sources.
-      </p>
+      <h2>{t('onb.tmdb.title')}</h2>
+      <p className="muted">{t('onb.tmdb.text')}</p>
       <TmdbKeyField />
     </>,
     <>
-      <h2>Dernières préférences</h2>
-      <Field label="Ton pseudo dans les watchparties">
-        <input className="input" maxLength={24} value={nickname} placeholder="Comment on t'appelle ?" onChange={(e) => setNickname(e.target.value)} />
+      <h2>{t('onb.prefs.title')}</h2>
+      <Field label={t('onb.prefs.nickname')}>
+        <input className="input" maxLength={24} value={nickname} placeholder={t('onb.prefs.nicknamePlaceholder')} onChange={(e) => setNickname(e.target.value)} />
       </Field>
-      <Field label="Langue audio préférée" help="Sert à choisir la meilleure version d'un film. Tu choisis quand même tes pistes audio et sous-titres dans le lecteur.">
-        <select className="input" value={lang} onChange={(e) => setLang(e.target.value)}>
-          <option value="fr">Français (VF, MULTi)</option>
-          <option value="en">Anglais</option>
-          <option value="orig">Version originale (VO, VOSTFR)</option>
-          <option value="any">Peu importe</option>
-        </select>
+      <Field label={t('prefs.audioLang')} help={t('prefs.audioLangHelp')}>
+        <AudioLangSelect value={audioLang} onChange={setAudio} />
       </Field>
     </>
   ]
+
+  const nextLabel =
+    step === 2 && !settings.sources.length ? t('common.later')
+      : step === 3 && !settings.tmdb.hasKey ? t('common.skip')
+        : t('common.continue')
 
   return (
     <div className="onb">
@@ -131,18 +142,21 @@ export default function Onboarding () {
         <div className="onb-steps">{Array.from({ length: STEPS }, (_, i) => <i key={i} className={i <= step ? 'on' : ''} />)}</div>
         {pages[step]}
         <div className="onb-foot">
-          <button className="btn btn-ghost" onClick={() => setStep((s) => s - 1)} style={{ visibility: step ? 'visible' : 'hidden' }}>Retour</button>
+          <button className="btn btn-ghost" onClick={() => setStep((s) => s - 1)} style={{ visibility: step ? 'visible' : 'hidden' }}>{t('common.back')}</button>
           {step < STEPS - 1
-            ? (
-              <button className="btn btn-primary" disabled={step === 0 && !agreed} onClick={() => setStep((s) => s + 1)}>
-                {step === 2 && !settings.sources.length ? 'Plus tard' : step === 3 && !settings.tmdb.hasKey ? 'Passer' : 'Continuer'}
-              </button>
-              )
-            : (
-              <button className="btn btn-primary" disabled={busy} onClick={finish}>C'est parti</button>
-              )}
+            ? <button className="btn btn-primary" disabled={step === 0 && !agreed} onClick={() => setStep((s) => s + 1)}>{nextLabel}</button>
+            : <button className="btn btn-primary" disabled={busy} onClick={finish}>{t('onb.finish')}</button>}
         </div>
       </div>
     </div>
+  )
+}
+
+export function AudioLangSelect ({ value, onChange }) {
+  const { t } = useStore()
+  return (
+    <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+      {['en', 'fr', 'orig', 'any'].map((c) => <option key={c} value={c}>{t('prefs.audio.' + c)}</option>)}
+    </select>
   )
 }

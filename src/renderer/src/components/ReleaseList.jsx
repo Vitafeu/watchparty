@@ -1,6 +1,7 @@
 // Liste des options de téléchargement : la meilleure mise en avant, toutes les autres dessous
 import { useState } from 'react'
-import { fmtBytes, RES_LABEL, LANG_LABEL, SOURCE_LABEL, CODEC_LABEL } from '../lib/format.js'
+import { useT } from '../lib/store.jsx'
+import { fmtBytes, RES_LABEL, langLabel, SOURCE_LABEL, CODEC_LABEL } from '../lib/format.js'
 import { IconDownload, IconUsers, IconSpark } from './Icons.jsx'
 
 export function ReleaseTags ({ parsed }) {
@@ -8,7 +9,7 @@ export function ReleaseTags ({ parsed }) {
   return (
     <div className="rel-tags">
       {parsed.resolution && <span className="tag res">{RES_LABEL(parsed.resolution)}</span>}
-      {parsed.languages?.map((l) => <span key={l} className="tag lang">{LANG_LABEL[l] ?? l}</span>)}
+      {parsed.languages?.map((l) => <span key={l} className="tag lang">{langLabel(l)}</span>)}
       {parsed.source && <span className={'tag' + (parsed.source === 'cam' ? ' bad' : '')}>{SOURCE_LABEL[parsed.source]}</span>}
       {parsed.codec && <span className="tag">{CODEC_LABEL[parsed.codec]}</span>}
       {parsed.hdr && <span className="tag hdr">{parsed.hdr}</span>}
@@ -22,7 +23,14 @@ function Seeds ({ r }) {
   return <span className={r.seeders === 0 ? 'dead' : 'seed'}>{r.seeders}</span>
 }
 
+/** Arguments du classement (clés renvoyées par le main) */
+function reasonText (t, r) {
+  if (r.key === 'reason.screenFit') return t(r.key, { res: RES_LABEL(r.vars?.res) })
+  return t(r.key, r.vars)
+}
+
 export default function ReleaseList ({ data, onDownload, onParty, busyId }) {
+  const t = useT()
   const [showHidden, setShowHidden] = useState(false)
   const { best, results, hidden } = data
   const rows = showHidden ? [...results, ...hidden] : results
@@ -32,24 +40,24 @@ export default function ReleaseList ({ data, onDownload, onParty, busyId }) {
       {best && (
         <div className="best">
           <div>
-            <div className="best-kicker"><IconSpark />Meilleure option pour toi</div>
+            <div className="best-kicker"><IconSpark />{t('release.best')}</div>
             <div className="best-name">{best.name}</div>
             <ReleaseTags parsed={best.parsed} />
             <div className="reasons">
-              {best.reasons.map((r) => <span key={r}>{r}</span>)}
+              {best.reasons.map((r) => <span key={r.key}>{reasonText(t, r)}</span>)}
               <span>{fmtBytes(best.size)}</span>
             </div>
             <div className="small muted" style={{ marginTop: 8 }}>
-              {best.seeders ?? '?'} seeders · {best.leechers ?? '?'} leechers · {best.sourceName}
+              {t('release.stats', { seeders: best.seeders ?? '?', leechers: best.leechers ?? '?', source: best.sourceName })}
             </div>
           </div>
           <div className="actions-col">
             <button className="btn btn-primary btn-lg" disabled={!!busyId} onClick={() => onDownload(best)}>
-              <IconDownload />{busyId === best.id ? 'Lancement…' : 'Télécharger'}
+              <IconDownload />{busyId === best.id ? t('release.starting') : t('release.download')}
             </button>
             {onParty && (
               <button className="btn btn-ghost" disabled={!!busyId} onClick={() => onParty(best)}>
-                <IconUsers />Créer une watchparty
+                <IconUsers />{t('release.createParty')}
               </button>
             )}
           </div>
@@ -61,10 +69,10 @@ export default function ReleaseList ({ data, onDownload, onParty, busyId }) {
           <table className="rel-table">
             <thead>
               <tr>
-                <th>Release</th>
-                <th className="num">Taille</th>
-                <th className="num">Seeders</th>
-                <th className="num">Leechers</th>
+                <th>{t('release.col.release')}</th>
+                <th className="num">{t('release.col.size')}</th>
+                <th className="num">{t('release.col.seeders')}</th>
+                <th className="num">{t('release.col.leechers')}</th>
                 <th />
               </tr>
             </thead>
@@ -81,11 +89,11 @@ export default function ReleaseList ({ data, onDownload, onParty, busyId }) {
                   <td className="num leech">{r.leechers ?? '?'}</td>
                   <td>
                     <div className="rel-actions">
-                      <button className="btn btn-sm btn-icon" title="Télécharger" disabled={!!busyId} onClick={() => onDownload(r)}>
+                      <button className="btn btn-sm btn-icon" title={t('release.download')} disabled={!!busyId} onClick={() => onDownload(r)}>
                         {busyId === r.id ? <span className="spinner" /> : <IconDownload />}
                       </button>
                       {onParty && (
-                        <button className="btn btn-sm btn-icon" title="Créer une watchparty" disabled={!!busyId} onClick={() => onParty(r)}>
+                        <button className="btn btn-sm btn-icon" title={t('release.createParty')} disabled={!!busyId} onClick={() => onParty(r)}>
                           <IconUsers />
                         </button>
                       )}
@@ -100,7 +108,7 @@ export default function ReleaseList ({ data, onDownload, onParty, busyId }) {
 
       {hidden.length > 0 && (
         <button className="btn btn-ghost btn-sm" style={{ marginTop: 12 }} onClick={() => setShowHidden((v) => !v)}>
-          {showHidden ? 'Masquer' : 'Afficher'} les {hidden.length} résultats qui ne semblent pas correspondre
+          {t(showHidden ? 'release.hideHidden' : 'release.showHidden', { count: hidden.length })}
         </button>
       )}
     </>

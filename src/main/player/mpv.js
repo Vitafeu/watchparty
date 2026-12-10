@@ -5,6 +5,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
+import { t } from '../i18n.js'
 
 // 1) variable d'environnement, 2) mpv embarqué dans l'app, 3) mpv du système
 function resolveMpv () {
@@ -127,7 +128,7 @@ export class MpvPlayer extends EventEmitter {
 
   command (...args) {
     return new Promise((resolve, reject) => {
-      if (!this.sock) return reject(new Error('mpv pas prêt'))
+      if (!this.sock) return reject(new Error(t('player.notReady')))
       const id = ++this.reqId
       this.pending.set(id, { resolve, reject })
       this.#write({ command: args, request_id: id })
@@ -169,7 +170,7 @@ export class MpvPlayer extends EventEmitter {
     try { fs.unlinkSync(this.sockPath) } catch {}
 
     if (!fs.existsSync(file)) {
-      this.emit('error', 'Fichier introuvable : ' + file)
+      this.emit('error', t('player.fileMissing', { file }))
       return
     }
 
@@ -210,9 +211,9 @@ export class MpvPlayer extends EventEmitter {
       if (this.proc !== proc) return
       let msg = e.message
       if (e.code === 'ENOENT') {
-        msg = `mpv introuvable (${MPV_BIN}). Réinstalle l'application, ou installe mpv et/ou définis WATCHPARTY_MPV.`
+        msg = t('player.notFound', { bin: MPV_BIN })
       } else if (e.code === 'EACCES') {
-        msg = `mpv n'est pas exécutable (${MPV_BIN}). Si c'est la version embarquée, l'application a été buildée sans le droit d'exécution : rebuild sous Linux.`
+        msg = t('player.notExecutable', { bin: MPV_BIN })
       }
       this.emit('error', msg)
       this.#cleanup()
@@ -222,9 +223,9 @@ export class MpvPlayer extends EventEmitter {
       if (this.proc !== proc) return
       // fermeture volontaire (signal) ou normale (code 0) : rien à signaler
       if (!signal && code !== 0) {
-        this.emit('error', `mpv s'est fermé (code ${code}).\n${tail.join('\n') || '(aucun message)'}`)
+        this.emit('error', t('player.exited', { code }) + '\n' + (tail.join('\n') || t('player.noMessage')))
       } else if (!this.sock && !signal) {
-        this.emit('error', `mpv s'est fermé avant d'être prêt.\n${tail.join('\n') || '(aucun message)'}`)
+        this.emit('error', t('player.exitedEarly') + '\n' + (tail.join('\n') || t('player.noMessage')))
       }
       this.#cleanup()
     })
@@ -246,7 +247,7 @@ export class MpvPlayer extends EventEmitter {
     sock.on('error', () => {
       if (connected || this.proc !== proc) return
       if (attempt < 50) setTimeout(() => this.#connect(proc, attempt + 1), 100)
-      else this.emit('error', 'Connexion IPC à mpv impossible')
+      else this.emit('error', t('player.ipcFailed'))
     })
   }
 
@@ -328,7 +329,7 @@ export class MpvPlayer extends EventEmitter {
     this.proc = null
     this.sock = null
     this.lockApplied = false
-    for (const p of this.pending.values()) p.reject(new Error('mpv fermé'))
+    for (const p of this.pending.values()) p.reject(new Error(t('player.closed')))
     this.pending.clear()
     sock?.destroy()
     if (process.platform !== 'win32') {

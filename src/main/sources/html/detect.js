@@ -5,6 +5,7 @@
 // Les accès réseau sont injectés (fetchPage), ce qui rend le module testable sans Electron.
 
 import { scrapeHome, scrapeResults, scrapeDetail, parseOpenSearch, pageTitle } from './scrape.js'
+import { t } from '../../i18n.js'
 
 const PROBE_QUERIES = ['matrix', 'avatar']
 const MAX_PROBES = 16
@@ -26,10 +27,10 @@ const COMMON_PATTERNS = [
 
 export function normalizeUrl (input) {
   let s = String(input ?? '').trim()
-  if (!s) throw new Error('Adresse vide')
+  if (!s) throw new Error(t('err.emptyAddress'))
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s
   const u = new URL(s)
-  if (!/^https?:$/.test(u.protocol)) throw new Error('Seules les adresses http(s) sont acceptées')
+  if (!/^https?:$/.test(u.protocol)) throw new Error(t('err.notHttp'))
   return u
 }
 
@@ -58,7 +59,7 @@ export async function detectSource (input, deps) {
       if (await deps.torznabCaps(url.href)) {
         return { ok: true, type: 'torznab', name: url.hostname, url: url.href, tried }
       }
-      note({ step: 'torznab', url: url.href, error: 'pas une API Torznab' })
+      note({ step: 'torznab', url: url.href, error: t('detect.notTorznab') })
     } catch (e) {
       note({ step: 'torznab', url: url.href, error: e.message })
     }
@@ -77,7 +78,7 @@ export async function detectSource (input, deps) {
       // avec une adresse contenant {q}, l'accueil est la racine du site
       const homeUrl = raw.includes('{q}') ? url.origin + '/' : url.origin + url.pathname
       const page = await deps.fetchPage(homeUrl, { render: mode })
-      note({ step: 'accueil', url: url.href, render: mode, count: 0, title: pageTitle(page.html) })
+      note({ step: 'home', url: url.href, render: mode, count: 0, title: pageTitle(page.html) })
       if (page?.html && page.html.length > 200) {
         home = scrapeHome(page.html, page.finalUrl || url.href)
         render = mode
@@ -85,7 +86,7 @@ export async function detectSource (input, deps) {
       }
     } catch (e) {
       homeErrors.push(e)
-      note({ step: 'accueil', url: url.href, render: mode, error: e.message, code: e.code })
+      note({ step: 'home', url: url.href, render: mode, error: e.message, code: e.code })
     }
   }
 
@@ -98,7 +99,7 @@ export async function detectSource (input, deps) {
       type: null,
       name: url.hostname,
       reason: challenge ? 'challenge' : network ? 'network' : 'blocked',
-      message: (challenge ?? network ?? homeErrors.at(-1))?.message ?? 'Site inaccessible',
+      message: (challenge ?? network ?? homeErrors.at(-1))?.message ?? t('detect.unreachable'),
       tried
     }
   }
@@ -133,7 +134,7 @@ export async function detectSource (input, deps) {
         try {
           page = await deps.fetchPage(target, { render: mode })
         } catch (e) {
-          note({ step: 'recherche', url: target, render: mode, error: e.message, code: e.code })
+          note({ step: 'search', url: target, render: mode, error: e.message, code: e.code })
           if (e.code === 'CHALLENGE') challenges++
           // vérification dans les deux modes : toutes les pages du site seront bloquées pareil
           if (challenges >= 2) return failChallenge()
@@ -141,7 +142,7 @@ export async function detectSource (input, deps) {
           continue
         }
         const { results, strategy } = scrapeResults(page.html, page.finalUrl || target, { query: q })
-        note({ step: 'recherche', url: target, render: mode, count: results.length, strategy, title: pageTitle(page.html) })
+        note({ step: 'search', url: target, render: mode, count: results.length, strategy, title: pageTitle(page.html) })
 
         if (strategy === 'links') {
           // site "à fiches" : on vérifie qu'une fiche contient bien un torrent
@@ -166,8 +167,8 @@ export async function detectSource (input, deps) {
     name: home?.title || url.hostname,
     reason: challenges > 0 ? 'challenge' : 'noresults',
     message: challenges > 0
-      ? 'Le site affiche une vérification anti-robot sur ses pages de recherche.'
-      : "Aucune page de recherche n'a donné de résultats reconnaissables.",
+      ? t('detect.challengeSearch')
+      : t('detect.noResults'),
     tried
   }
 
@@ -177,7 +178,7 @@ export async function detectSource (input, deps) {
       type: null,
       name: home?.title || url.hostname,
       reason: 'challenge',
-      message: 'Le site affiche une vérification anti-robot sur ses pages de recherche.',
+      message: t('detect.challengeSearch'),
       tried
     }
   }
@@ -201,10 +202,10 @@ async function checkDetail (links, render, deps, note) {
     try {
       const page = await deps.fetchPage(r.detailUrl, { render })
       const found = scrapeDetail(page.html, page.finalUrl || r.detailUrl)
-      note({ step: 'fiche', url: r.detailUrl, render, count: found ? 1 : 0, title: pageTitle(page.html) })
+      note({ step: 'detail', url: r.detailUrl, render, count: found ? 1 : 0, title: pageTitle(page.html) })
       if (found) return true
     } catch (e) {
-      note({ step: 'fiche', url: r.detailUrl, render, error: e.message, code: e.code })
+      note({ step: 'detail', url: r.detailUrl, render, error: e.message, code: e.code })
     }
   }
   return false

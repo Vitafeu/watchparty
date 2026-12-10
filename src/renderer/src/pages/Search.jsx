@@ -10,7 +10,7 @@ import { IconSearch } from '../components/Icons.jsx'
 const memory = { query: '', tab: null, movies: null, releases: null }
 
 export default function Search ({ tab: initialTab }) {
-  const { api, settings, toast } = useStore()
+  const { api, settings, toast, t } = useStore()
   const { navigate } = useRouter()
   const hasTmdb = settings.tmdb.hasKey
   const [tab, setTab] = useState(initialTab ?? memory.tab ?? (hasTmdb ? 'movies' : 'torrents'))
@@ -41,9 +41,9 @@ export default function Search ({ tab: initialTab }) {
     }
   }
 
-  const switchTab = (t) => {
-    setTab(t)
-    if (query.trim() && (t === 'movies' ? !movies : !releases)) search(t)
+  const switchTab = (x) => {
+    setTab(x)
+    if (query.trim() && (x === 'movies' ? !movies : !releases)) search(x)
   }
 
   const download = (r) =>
@@ -51,7 +51,7 @@ export default function Search ({ tab: initialTab }) {
       setBusyId(r.id)
       try {
         const res = await api.downloads.start(r.id, null)
-        toast('ok', res.already ? 'Déjà dans ta librairie' : 'Téléchargement lancé')
+        toast('ok', res.already ? t('downloads.already') : t('downloads.started'))
       } finally {
         setBusyId(null)
       }
@@ -61,39 +61,39 @@ export default function Search ({ tab: initialTab }) {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">Rechercher</h1>
-          <p className="page-sub">{tab === 'movies' ? 'Films du catalogue TMDB' : 'Recherche directe sur tes sources'}</p>
+          <h1 className="page-title">{t('search.title')}</h1>
+          <p className="page-sub">{tab === 'movies' ? t('search.subMovies') : t('search.subTorrents')}</p>
         </div>
-        {hasTmdb && <Tabs value={tab} onChange={switchTab} items={[['movies', 'Films'], ['torrents', 'Torrents']]} />}
+        {hasTmdb && <Tabs value={tab} onChange={switchTab} items={[['movies', t('search.tabMovies')], ['torrents', t('search.tabTorrents')]]} />}
       </div>
 
       <form className="search-box" onSubmit={(e) => { e.preventDefault(); search() }}>
         <IconSearch />
-        <input ref={input} className="input" placeholder={tab === 'movies' ? 'Titre du film…' : 'Nom de release, titre et année…'} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input ref={input} className="input" placeholder={tab === 'movies' ? t('search.placeholderMovies') : t('search.placeholderTorrents')} value={query} onChange={(e) => setQuery(e.target.value)} />
       </form>
 
       <div className="section">
-        {loading && <Loading text={tab === 'movies' ? 'Recherche…' : 'Recherche sur tes sources…'} />}
+        {loading && <Loading text={tab === 'movies' ? t('search.searching') : t('search.searchingSources')} />}
 
         {!loading && tab === 'movies' && movies && (
           movies.length
             ? <div className="poster-grid">{movies.map((m) => <Poster key={m.id} movie={m} onClick={() => navigate('movie', { id: m.id, from: 'search' })} />)}</div>
-            : <Empty title="Aucun film trouvé">Essaie le titre original ou une autre orthographe.</Empty>
+            : <Empty title={t('search.noMovies')}>{t('search.noMoviesHint')}</Empty>
         )}
 
         {!loading && tab === 'torrents' && releases && (
           <>
-            {releases.noSources && <div className="alert warn">Aucune source active. Ajoute-en une dans les options.</div>}
-            {releases.errors?.map((e) => <div key={e.source} className="alert warn" style={{ marginBottom: 10 }}>{e.source} : {e.message}</div>)}
+            {releases.noSources && <div className="alert warn">{t('search.noActiveSource')}</div>}
+            {releases.errors?.map((e) => <div key={e.source} className="alert warn" style={{ marginBottom: 10 }}>{e.source}: {e.message}</div>)}
             {releases.results.length + releases.hidden.length > 0
               ? <ReleaseList data={releases} busyId={busyId} onDownload={download} />
-              : !releases.noSources && <Empty title="Aucun résultat">Aucune de tes sources n'a trouvé de torrent.</Empty>}
+              : !releases.noSources && <Empty title={t('search.noResults')}>{t('search.noResultsHint')}</Empty>}
           </>
         )}
 
         {!loading && !(tab === 'movies' ? movies : releases) && (
-          <Empty icon={IconSearch} title="Que veux-tu regarder ?">
-            {tab === 'movies' ? 'Cherche un film pour voir sa fiche et toutes ses versions disponibles.' : 'Les résultats de toutes tes sources sont regroupés et classés.'}
+          <Empty icon={IconSearch} title={t('search.emptyTitle')}>
+            {tab === 'movies' ? t('search.emptyMovies') : t('search.emptyTorrents')}
           </Empty>
         )}
       </div>

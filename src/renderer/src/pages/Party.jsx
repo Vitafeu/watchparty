@@ -2,19 +2,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
-import { img, fmtBytes, fmtSpeed, colorFor } from '../lib/format.js'
+import { img, fmtBytes, fmtSpeed, fmtPercent, colorFor } from '../lib/format.js'
 import { Empty, Progress, Spinner, Toggle } from '../components/ui.jsx'
 import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm } from '../components/Icons.jsx'
 
-const CONN = { connecting: 'Connexion au réseau…', searching: 'Recherche des autres membres…', ready: 'Connecté' }
-const NET = {
-  online: ['ok', 'Réseau torrent actif'],
-  room: ['warn', 'Mode privé · room uniquement'],
-  offline: ['', 'Réseau torrent coupé']
-}
+const NET_KIND = { online: 'ok', room: 'warn', offline: '' }
 
 function Lobby () {
-  const { api, settings } = useStore()
+  const { api, settings, t } = useStore()
   const { navigate } = useRouter()
   const [code, setCode] = useState('')
   const [run, busy] = useAction()
@@ -23,28 +18,27 @@ function Lobby () {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">Watchparty</h1>
-          <p className="page-sub">Regardez ensemble, chacun avec sa copie : qualité maximale, zéro lag, aucun serveur.</p>
+          <h1 className="page-title">{t('nav.party')}</h1>
+          <p className="page-sub">{t('party.lobby.sub')}</p>
         </div>
       </div>
       <div className="lobby-cards">
         <div className="card">
-          <h3>Lancer une party</h3>
-          <p className="muted">
-            Le plus simple : ouvre la fiche d'un film ou un film de ta librairie et choisis « Watchparty ». Tu peux aussi créer
-            une room vide et choisir le film ensuite.
-          </p>
+          <h3>{t('party.lobby.startTitle')}</h3>
+          <p className="muted">{t('party.lobby.startText')}</p>
           <div className="row wrap">
-            <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.party.create({}))}><IconPlus />Room vide</button>
-            <button className="btn" onClick={() => navigate('library')}><IconLibrary />Depuis la librairie</button>
+            <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.party.create({}))}><IconPlus />{t('party.lobby.emptyRoom')}</button>
+            <button className="btn" onClick={() => navigate('library')}><IconLibrary />{t('party.lobby.fromLibrary')}</button>
           </div>
         </div>
         <div className="card">
-          <h3>Rejoindre</h3>
-          <p className="muted">Entre le code envoyé par le host{settings.party.nickname ? `, tu apparaîtras comme ${settings.party.nickname}` : ''}.</p>
+          <h3>{t('party.lobby.joinTitle')}</h3>
+          <p className="muted">
+            {settings.party.nickname ? t('party.lobby.joinTextAs', { name: settings.party.nickname }) : t('party.lobby.joinText')}
+          </p>
           <form className="row" onSubmit={(e) => { e.preventDefault(); code.trim() && run(() => api.party.join({ code })) }}>
-            <input className="input mono" placeholder="Code de la room" value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false} autoComplete="off" />
-            <button className="btn btn-primary" disabled={!code.trim() || busy}>Rejoindre</button>
+            <input className="input mono" placeholder={t('party.lobby.codePlaceholder')} value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false} autoComplete="off" />
+            <button className="btn btn-primary" disabled={!code.trim() || busy}>{t('party.lobby.join')}</button>
           </form>
         </div>
       </div>
@@ -53,21 +47,24 @@ function Lobby () {
 }
 
 function Members ({ party }) {
+  const { t } = useStore()
   return (
     <ul className="members">
       {party.members.map((m) => {
-        const pct = m.phase === 'done' ? 100 : m.phase === 'downloading' ? Math.round(m.progress * 100) : 0
-        const state = m.watching ? 'Regarde ▶' : { idle: 'En attente', metadata: 'Préparation…', downloading: `${pct} %`, done: 'Prêt ✓' }[m.phase]
+        const pct = m.phase === 'done' ? 1 : m.phase === 'downloading' ? m.progress : 0
+        const state = m.watching ? t('party.member.watching')
+          : m.phase === 'downloading' ? fmtPercent(pct)
+            : t('party.member.' + m.phase)
         return (
           <li key={m.id} className="member">
             <div className="avatar" style={{ background: colorFor(m.name) }}>{(m.name[0] || '?').toUpperCase()}</div>
             <div style={{ minWidth: 0 }}>
               <div className="m-top">
                 <span className="m-name">{m.name}</span>
-                {m.host && <span className="tag" style={{ color: 'var(--warn)' }}>Host</span>}
-                {m.me && <span className="tag">Toi</span>}
+                {m.host && <span className="tag" style={{ color: 'var(--warn)' }}>{t('party.host')}</span>}
+                {m.me && <span className="tag">{t('party.you')}</span>}
               </div>
-              <Progress value={pct / 100} ok={m.phase === 'done'} />
+              <Progress value={pct} ok={m.phase === 'done'} />
             </div>
             <div className={'m-state' + (m.phase === 'done' ? ' ok' : '')}>{state}</div>
           </li>
@@ -78,7 +75,7 @@ function Members ({ party }) {
 }
 
 function FilmChooser () {
-  const { api, library } = useStore()
+  const { api, library, t } = useStore()
   const [magnet, setMagnet] = useState('')
   const [run, busy] = useAction()
   const ready = library.filter((it) => it.status === 'done' && it.available)
@@ -87,28 +84,27 @@ function FilmChooser () {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {ready.length > 0 && (
         <select className="input" defaultValue="" onChange={(e) => e.target.value && run(() => api.party.share({ type: 'library', infoHash: e.target.value }))}>
-          <option value="" disabled>Choisir un film de ta librairie…</option>
+          <option value="" disabled>{t('party.chooser.fromLibrary')}</option>
           {ready.map((it) => <option key={it.infoHash} value={it.infoHash}>{it.meta.title}{it.meta.year ? ` (${it.meta.year})` : ''}</option>)}
         </select>
       )}
       <form className="row" onSubmit={(e) => { e.preventDefault(); run(() => api.party.share({ type: 'magnet', magnet })) }}>
-        <input className="input" placeholder={ready.length ? '…ou coller un lien magnet' : 'Coller un lien magnet'} value={magnet} onChange={(e) => setMagnet(e.target.value)} spellCheck={false} />
-        <button className="btn" disabled={!magnet.trim() || busy}><IconLink />Lancer</button>
+        <input className="input" placeholder={ready.length ? t('party.chooser.orMagnet') : t('party.chooser.magnet')} value={magnet} onChange={(e) => setMagnet(e.target.value)} spellCheck={false} />
+        <button className="btn" disabled={!magnet.trim() || busy}><IconLink />{t('party.chooser.start')}</button>
       </form>
-      <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => run(() => api.party.pickTorrent())}>Fichier .torrent…</button>
+      <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => run(() => api.party.pickTorrent())}>{t('party.chooser.torrentFile')}</button>
     </div>
   )
 }
 
 function Room ({ party }) {
-  const { api } = useStore()
+  const { api, t } = useStore()
   const [run, busy] = useAction()
   const [msg, setMsg] = useState('')
   const [copied, setCopied] = useState(false)
   const log = useRef(null)
   const s = party.summary
-  const t = party.torrent
-  const net = NET[s.net]
+  const tor = party.torrent
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
@@ -123,30 +119,30 @@ function Room ({ party }) {
   }
 
   let hint
-  if (!s.hasTorrent) hint = party.isHost ? 'Choisis le film : tout le monde le téléchargera de son côté.' : 'En attente du host : il va choisir le film.'
-  else if (!s.allDone) hint = s.total > 1 ? `${s.done}/${s.total} ont terminé. Le film pourra être lancé quand tout le monde aura fini.` : 'Téléchargement en cours… invite tes amis avec le code.'
-  else hint = 'Tout le monde est prêt. Bon film !'
+  if (!s.hasTorrent) hint = party.isHost ? t('party.hint.chooseFilm') : t('party.hint.waitHost')
+  else if (!s.allDone) hint = s.total > 1 ? t('party.hint.progress', { done: s.done, total: s.total }) : t('party.hint.alone')
+  else hint = t('party.hint.ready')
 
-  const waiting = party.members.filter((m) => m.phase !== 'done').map((m) => (m.me ? 'toi' : m.name))
+  const waiting = party.members.filter((m) => m.phase !== 'done').map((m) => (m.me ? t('party.youLower') : m.name))
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">Watchparty</h1>
+          <h1 className="page-title">{t('nav.party')}</h1>
           <p className="page-sub">{hint}</p>
         </div>
         <div className="row">
-          <button className="code-chip" onClick={copy} title="Copier le code">
-            <span className="label">{copied ? 'Copié ✓' : 'Code'}</span>
+          <button className="code-chip" onClick={copy} title={t('party.copyCode')}>
+            <span className="label">{copied ? t('party.copied') : t('party.code')}</span>
             <b>{party.code}</b>
             <IconCopy width={14} height={14} />
           </button>
           <span className={'pill' + (party.status === 'ready' ? ' ok' : '')}>
             {party.status === 'ready' ? <span className="dot" /> : <Spinner />}
-            {CONN[party.status]}
+            {t('party.conn.' + party.status)}
           </span>
-          <button className="btn btn-ghost" onClick={() => run(() => api.party.leave())}>Quitter</button>
+          <button className="btn btn-ghost" onClick={() => run(() => api.party.leave())}>{t('party.leave')}</button>
         </div>
       </div>
 
@@ -156,8 +152,10 @@ function Room ({ party }) {
         <div className="party-col">
           <section className="card">
             <div className="card-title">
-              Film
-              {net && <span className={'pill ' + net[0]}>{s.net === 'offline' && <IconLock width={12} height={12} />}{net[1]}</span>}
+              {t('party.film')}
+              {s.net in NET_KIND && (
+                <span className={'pill ' + NET_KIND[s.net]}>{s.net === 'offline' && <IconLock width={12} height={12} />}{t('party.net.' + s.net)}</span>
+              )}
             </div>
             {party.meta
               ? (
@@ -166,27 +164,27 @@ function Room ({ party }) {
                   <div style={{ minWidth: 0 }}>
                     <h3 style={{ fontSize: 18 }}>{party.meta.title} {party.meta.year && <span className="muted" style={{ fontWeight: 500 }}>({party.meta.year})</span>}</h3>
                     <div style={{ margin: '12px 0 8px' }}>
-                      <Progress large value={t?.progress ?? 0} ok={t?.phase === 'done'} indeterminate={!t || t.phase === 'metadata'} />
+                      <Progress large value={tor?.progress ?? 0} ok={tor?.phase === 'done'} indeterminate={!tor || tor.phase === 'metadata'} />
                     </div>
                     <div className="dl-stats">
-                      {(!t || t.phase === 'metadata') && <span>Récupération des informations du torrent…</span>}
-                      {t?.phase === 'downloading' && (
+                      {(!tor || tor.phase === 'metadata') && <span>{t('party.fetchingInfo')}</span>}
+                      {tor?.phase === 'downloading' && (
                         <>
-                          <span><b>{(t.progress * 100).toFixed(1)} %</b></span>
-                          <span>{fmtBytes(t.downloaded)} / {fmtBytes(t.length)}</span>
-                          <span>{fmtSpeed(t.speed)}</span>
-                          <span>{t.peers} pairs</span>
+                          <span><b>{fmtPercent(tor.progress, 1)}</b></span>
+                          <span>{fmtBytes(tor.downloaded)} / {fmtBytes(tor.length)}</span>
+                          <span>{fmtSpeed(tor.speed)}</span>
+                          <span>{t('downloads.peers', { count: tor.peers })}</span>
                         </>
                       )}
-                      {t?.phase === 'done' && <span className="seed">Téléchargé ✓ {fmtBytes(t.length)}</span>}
+                      {tor?.phase === 'done' && <span className="seed">{t('party.downloaded', { size: fmtBytes(tor.length) })}</span>}
                     </div>
                   </div>
                 </div>
                 )
-              : party.isHost ? <FilmChooser /> : <Empty icon={IconFilm}>Le host n'a pas encore choisi de film.</Empty>}
+              : party.isHost ? <FilmChooser /> : <Empty icon={IconFilm}>{t('party.noFilmYet')}</Empty>}
             {party.meta && party.isHost && !s.allDone && (
               <details style={{ marginTop: 14 }}>
-                <summary className="small muted" style={{ cursor: 'pointer' }}>Changer de film</summary>
+                <summary className="small muted" style={{ cursor: 'pointer' }}>{t('party.changeFilm')}</summary>
                 <div style={{ marginTop: 10 }}><FilmChooser /></div>
               </details>
             )}
@@ -194,27 +192,29 @@ function Room ({ party }) {
 
           <section className="card">
             <div className="card-title">
-              Membres
-              <span className={'pill' + (s.allDone ? ' ok' : '')}>{s.hasTorrent ? `${s.done}/${s.total} prêts` : `${party.members.length} connecté(s)`}</span>
+              {t('party.members')}
+              <span className={'pill' + (s.allDone ? ' ok' : '')}>
+                {s.hasTorrent ? t('party.readyCount', { done: s.done, total: s.total }) : t('party.connected', { count: party.members.length })}
+              </span>
             </div>
             <Members party={party} />
           </section>
 
           <section className="card">
             <div className="card-title">
-              Options de la room
-              {!party.isHost && <span className="pill">Réglées par le host</span>}
+              {t('party.options')}
+              {!party.isHost && <span className="pill">{t('party.optionsByHost')}</span>}
             </div>
             <Toggle
-              title="Les invités contrôlent la lecture"
-              hint="Play, pause et avance rapide pour tout le monde"
+              title={t('party.opt.guestControl')}
+              hint={t('party.opt.guestControlHint')}
               checked={party.options.guestControl}
               disabled={!party.isHost}
               onChange={(v) => run(() => api.party.setOptions({ ...party.options, guestControl: v }))}
             />
             <Toggle
-              title="Lancement automatique"
-              hint="Le film s'ouvre chez tout le monde quand le host le lance"
+              title={t('party.opt.autoLaunch')}
+              hint={t('party.opt.autoLaunchHint')}
               checked={party.options.autoLaunch}
               disabled={!party.isHost}
               onChange={(v) => run(() => api.party.setOptions({ ...party.options, autoLaunch: v }))}
@@ -224,24 +224,24 @@ function Room ({ party }) {
 
         <div className="party-col">
           <section className="card">
-            <div className="card-title">Projection</div>
+            <div className="card-title">{t('party.screening')}</div>
             <button className="btn btn-primary btn-lg btn-block" disabled={!s.canWatch || party.watching || busy} onClick={() => run(() => api.party.watch())}>
-              <IconPlay />{party.watching ? 'Lecteur ouvert' : 'Regarder le film'}
+              <IconPlay />{party.watching ? t('party.playerOpen') : t('party.watchFilm')}
             </button>
             <p className="muted small" style={{ marginTop: 10 }}>
-              {!s.hasTorrent ? 'Aucun film pour le moment.'
-                : !s.allDone ? `En attente de : ${waiting.slice(0, 3).join(', ')}${waiting.length > 3 ? '…' : ''}`
-                  : party.canControl ? 'Pause, lecture et avance sont synchronisées pour tout le monde.' : 'Le host contrôle la lecture.'}
+              {!s.hasTorrent ? t('party.noFilm')
+                : !s.allDone ? t('party.waitingFor', { names: waiting.slice(0, 3).join(', ') + (waiting.length > 3 ? '…' : '') })
+                  : party.canControl ? t('party.synced') : t('party.hostControls')}
             </p>
             <p className="small faint" style={{ marginTop: 8 }}>
-              Audio et sous-titres sont propres à chacun : dans le lecteur, <span className="tag">J</span> change les sous-titres et <span className="tag">#</span> la piste audio.
+              {t('party.tracksHint.before')} <span className="tag">J</span> {t('party.tracksHint.subs')} <span className="tag">#</span> {t('party.tracksHint.audio')}
             </p>
           </section>
 
           <section className="card chat">
-            <div className="card-title">Discussion</div>
+            <div className="card-title">{t('party.chat')}</div>
             <div className="chat-log" ref={log}>
-              {party.chat.length === 0 && <span className="faint small">Aucun message.</span>}
+              {party.chat.length === 0 && <span className="faint small">{t('party.noMessages')}</span>}
               {party.chat.map((m, i) => (
                 <div key={i} className={'msg' + (m.from === '•' ? ' sys' : '')}>
                   {m.from === '•' ? `• ${m.text}` : <><b>{m.from}</b>{m.text}</>}
@@ -249,8 +249,8 @@ function Room ({ party }) {
               ))}
             </div>
             <form className="row" onSubmit={(e) => { e.preventDefault(); if (msg.trim()) { api.party.chat(msg); setMsg('') } }}>
-              <input className="input" placeholder="Écrire un message…" value={msg} onChange={(e) => setMsg(e.target.value)} />
-              <button className="btn">Envoyer</button>
+              <input className="input" placeholder={t('party.messagePlaceholder')} value={msg} onChange={(e) => setMsg(e.target.value)} />
+              <button className="btn">{t('common.send')}</button>
             </form>
           </section>
         </div>
@@ -264,4 +264,3 @@ export default function Party () {
   if (!party) return null
   return party.active ? <Room party={party} /> : <Lobby />
 }
-

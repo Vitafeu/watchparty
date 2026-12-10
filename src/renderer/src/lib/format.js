@@ -1,17 +1,32 @@
-// Mise en forme partagée par toute l'interface
+// Mise en forme partagée par toute l'interface, selon la langue choisie
+import { translate } from '../../../shared/i18n/index.js'
+
+let lang = 'en'
+let nf = new Intl.NumberFormat('en')
+const t = (k, v) => translate(lang, k, v)
+
+/** Appelé par le store quand la langue change */
+export function setFormatLanguage (code) {
+  lang = code || 'en'
+  nf = new Intl.NumberFormat(lang)
+}
+
+const num = (n, digits) => new Intl.NumberFormat(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n)
 
 export function fmtBytes (n) {
   if (!n || n < 0) return '—'
-  const u = ['o', 'Ko', 'Mo', 'Go', 'To']
+  const units = t('unit.bytes').split(',')
   let i = 0
-  while (n >= 1024 && i < u.length - 1) {
+  while (n >= 1024 && i < units.length - 1) {
     n /= 1024
     i++
   }
-  return n.toFixed(i >= 3 ? 2 : i ? 1 : 0).replace('.', ',') + ' ' + u[i]
+  return num(n, i >= 3 ? 2 : i ? 1 : 0) + ' ' + units[i]
 }
 
-export const fmtSpeed = (n) => (n > 0 ? fmtBytes(n) + '/s' : '—')
+export const fmtSpeed = (n) => (n > 0 ? t('unit.perSecond', { value: fmtBytes(n) }) : '—')
+
+export const fmtPercent = (ratio, digits = 0) => num(ratio * 100, digits) + ' %'
 
 export function fmtTime (s) {
   s = Math.max(0, Math.floor(s || 0))
@@ -23,17 +38,19 @@ export function fmtTime (s) {
 
 export function fmtEta (s) {
   if (!s) return '—'
-  if (s < 60) return `${s} s`
-  if (s < 3600) return `${Math.round(s / 60)} min`
+  if (s < 60) return t('time.s', { s })
+  if (s < 3600) return t('time.min', { m: Math.round(s / 60) })
   const h = Math.floor(s / 3600)
-  return `${h} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')}`
+  return t('time.hm', { h, m: String(Math.round((s % 3600) / 60)).padStart(2, '0') })
 }
 
 export function fmtRuntime (min) {
   if (!min) return null
   const h = Math.floor(min / 60)
-  return h ? `${h} h ${String(min % 60).padStart(2, '0')}` : `${min} min`
+  return h ? t('time.hm', { h, m: String(min % 60).padStart(2, '0') }) : t('time.min', { m: min })
 }
+
+export const fmtNumber = (n) => nf.format(n)
 
 export function img (path, size = 'w342') {
   return path ? `https://image.tmdb.org/t/p/${size}${path}` : null
@@ -41,7 +58,7 @@ export function img (path, size = 'w342') {
 
 export const RES_LABEL = (r) => (r === 2160 ? '4K' : r ? `${r}p` : null)
 
-export const LANG_LABEL = { fr: 'Français', en: 'Anglais', de: 'Allemand', it: 'Italien', es: 'Espagnol', multi: 'Multi', vostfr: 'VOSTFR', orig: 'VO' }
+export const langLabel = (code) => t('lang.' + code)
 export const SOURCE_LABEL = { cam: 'CAM', remux: 'Remux', bluray: 'Blu-ray', webdl: 'WEB-DL', webrip: 'WEBRip', hdtv: 'HDTV', dvd: 'DVD' }
 export const CODEC_LABEL = { hevc: 'HEVC', av1: 'AV1', h264: 'H.264', xvid: 'XviD' }
 

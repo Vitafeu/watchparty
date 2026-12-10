@@ -11,16 +11,12 @@ import { PartyTorrent, TORRENT_PORT } from './party-torrent.js'
 import { cleanMeta } from '../services/library.js'
 import { infoHashFromMagnet } from '../sources/magnet.js'
 import { parseRelease } from '../media/release.js'
+import { t } from '../i18n.js'
 
 const PHASES = new Set(['idle', 'metadata', 'downloading', 'done'])
 const HASH_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/i
 const MAX_CHAT = 200
 
-const REMOTE_LABELS = {
-  play: 'a lancé la lecture',
-  pause: 'a mis pause',
-  seek: 'a changé la position'
-}
 
 const defaultOptions = () => ({ guestControl: true, autoLaunch: true })
 
@@ -180,10 +176,10 @@ export class PartyController extends EventEmitter {
 
   #broadcastProgress (force = false) {
     if (!this.room) return
-    const t = Date.now()
+    const now = Date.now()
     const changed = this.lastProgSent.phase !== this.myState.phase || this.lastProgSent.ih !== this.myState.ih
-    if (!force && !changed && t - this.lastProgSent.at < 1000) return
-    this.lastProgSent = { at: t, phase: this.myState.phase, ih: this.myState.ih }
+    if (!force && !changed && now - this.lastProgSent.at < 1000) return
+    this.lastProgSent = { at: now, phase: this.myState.phase, ih: this.myState.ih }
     this.room.broadcast(this.#progMsg())
   }
 
@@ -283,7 +279,7 @@ export class PartyController extends EventEmitter {
       this.peerStates.delete(id)
       this.peerWatching.delete(id)
     })
-    this.sync.on('remote', ({ name: who, kind, pos }) => this.#say('•', `${who} ${REMOTE_LABELS[kind]} (${fmtTime(pos)})`))
+    this.sync.on('remote', ({ name: who, kind, pos }) => this.#say('•', t('party.remote.' + kind, { name: who, time: fmtTime(pos) })))
     room.on('msg', (peer, m) => this.#onMessage(peer, m))
 
     await room.join(code, name, host)
@@ -380,7 +376,7 @@ export class PartyController extends EventEmitter {
   }
 
   async #share (msg) {
-    if (!this.room?.host || !validSource(msg)) throw new Error('Seul le host peut choisir le film')
+    if (!this.room?.host || !validSource(msg)) throw new Error(t('err.hostOnly'))
     await this.#applySource(msg) // si le torrent est invalide, on ne diffuse rien
     this.room.broadcast(this.currentSource)
   }
@@ -388,7 +384,7 @@ export class PartyController extends EventEmitter {
   // ---------- actions publiques ----------
 
   nickname (name) {
-    const n = String(name ?? '').trim().slice(0, 24) || this.settings.get().party.nickname || 'Invité'
+    const n = String(name ?? '').trim().slice(0, 24) || this.settings.get().party.nickname || t('party.guest')
     return n
   }
 
@@ -414,16 +410,16 @@ export class PartyController extends EventEmitter {
 
   async join ({ code, name }) {
     const c = String(code ?? '').trim().toLowerCase()
-    if (!/^[a-z0-9]{8,64}$/.test(c)) throw new Error('Code de room invalide')
+    if (!/^[a-z0-9]{8,64}$/.test(c)) throw new Error(t('err.invalidCode'))
     await this.#start(c, this.nickname(name), false)
     return c
   }
 
   async shareFrom (from) {
-    if (!this.room?.host) throw new Error('Seul le host peut choisir le film')
+    if (!this.room?.host) throw new Error(t('err.hostOnly'))
     if (from?.type === 'result') {
       const r = this.sources.get(from.resultId)
-      if (!r) throw new Error('Résultat expiré : relance la recherche.')
+      if (!r) throw new Error(t('err.resultExpired'))
       const src = await this.sources.resolve(from.resultId)
       return this.#share({
         t: 'torrent',
@@ -436,9 +432,9 @@ export class PartyController extends EventEmitter {
     }
     if (from?.type === 'library') {
       const item = this.library.get(from.infoHash)
-      if (!item) throw new Error('Film introuvable dans la librairie')
+      if (!item) throw new Error(t('err.notInLibrary'))
       const torrent = await this.library.torrentFile(item.infoHash)
-      if (!torrent && !item.magnet) throw new Error('Ce film n\'a pas de source sauvegardée')
+      if (!torrent && !item.magnet) throw new Error(t('err.noSavedSource'))
       return this.#share({
         t: 'torrent',
         ih: item.infoHash,
@@ -450,12 +446,12 @@ export class PartyController extends EventEmitter {
       })
     }
     if (from?.type === 'magnet') {
-      return this.#share({ t: 'torrent', magnet: String(from.magnet ?? '').trim(), meta: { title: 'Lien magnet' } })
+      return this.#share({ t: 'torrent', magnet: String(from.magnet ?? '').trim(), meta: { title: t('party.magnetTitle') } })
     }
     if (from?.type === 'file' && Buffer.isBuffer(from.buffer)) {
-      return this.#share({ t: 'torrent', file: from.buffer.toString('base64'), meta: { title: 'Fichier .torrent' } })
+      return this.#share({ t: 'torrent', file: from.buffer.toString('base64'), meta: { title: t('party.torrentFileTitle') } })
     }
-    throw new Error('Source de film invalide')
+    throw new Error(t('err.invalidSource'))
   }
 
   setOptions (o) {
@@ -466,14 +462,14 @@ export class PartyController extends EventEmitter {
   }
 
   chatSend (text) {
-    const t = String(text ?? '').trim().slice(0, 500)
-    if (!t || !this.room) return
-    this.room.chat(t)
+    const msg = String(text ?? '').trim().slice(0, 500)
+    if (!msg || !this.room) return
+    this.room.chat(msg)
   }
 
   async watch () {
     if (!this.readyPath) return
-    if (!this.summary.allDone) throw new Error('Tout le monde n\'a pas encore fini de télécharger.')
+    if (!this.summary.allDone) throw new Error(t('err.notAllDone'))
     await this.player.open(this.readyPath, { title: this.currentSource?.meta?.title })
     this.#setWatching(true)
     if (this.room?.host && this.options.autoLaunch) this.room.broadcast({ t: 'launch' })

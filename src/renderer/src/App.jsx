@@ -18,10 +18,10 @@ function Toasts () {
   const { toasts } = useStore()
   return (
     <div className="toasts" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className={'toast ' + t.kind}>
-          <span>{t.kind === 'error' ? '⚠' : '✓'}</span>
-          <span>{t.text}</span>
+      {toasts.map((x) => (
+        <div key={x.id} className={'toast ' + x.kind}>
+          <span>{x.kind === 'error' ? '⚠' : '✓'}</span>
+          <span>{x.text}</span>
         </div>
       ))}
     </div>
@@ -29,7 +29,7 @@ function Toasts () {
 }
 
 export default function App () {
-  const { settings } = useStore()
+  const { settings, lang } = useStore()
   const { route } = useRouter()
 
   if (!settings) return <Loading />
@@ -47,8 +47,8 @@ export default function App () {
     <div className="app">
       <Sidebar />
       <main className="main">
-        {/* la clé force un nouvel état quand on passe d'un film à l'autre */}
-        <Page key={route.name + JSON.stringify(route.params)} {...route.params} />
+        {/* la clé force un nouvel état quand on change de film ou de langue */}
+        <Page key={lang + route.name + JSON.stringify(route.params)} {...route.params} />
       </main>
       <PlayerBar />
       <Toasts />

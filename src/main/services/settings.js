@@ -7,6 +7,8 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { LANGUAGES, isLanguage } from '../../shared/i18n/index.js'
+import { t } from '../i18n.js'
 
 const LANGS = new Set(['fr', 'en', 'orig', 'any'])
 const MAX_RES = new Set(['auto', '2160', '1080', '720'])
@@ -18,8 +20,9 @@ function defaults () {
     onboarded: false,
     downloadDir: path.join(app.getPath('videos'), 'WatchParty'),
     sources: [],
-    tmdb: { apiKey: '', language: 'fr-FR' },
-    prefs: { audioLang: 'fr', maxResolution: 'auto', maxSizeGB: 0, seedAfterDownload: false },
+    ui: { language: 'en' },
+    tmdb: { apiKey: '', language: 'en-US' },
+    prefs: { audioLang: 'en', maxResolution: 'auto', maxSizeGB: 0, seedAfterDownload: false },
     party: { nickname: '' }
   }
 }
@@ -55,7 +58,7 @@ function cleanSource (s) {
   const type = ['torznab', 'prowlarr'].includes(s.type) ? s.type : 'html'
   const keyed = type !== 'html'
   const url = new URL(type === 'html' ? s.searchUrl.replace(/\{q\}/g, 'QQ') : s.url) // lève si invalide
-  if (!/^https?:$/.test(url.protocol)) throw new Error('Adresse invalide')
+  if (!/^https?:$/.test(url.protocol)) throw new Error(t('err.invalidAddress'))
   return {
     id: str(s.id, 40) || crypto.randomUUID(),
     type,
@@ -85,6 +88,7 @@ export class Settings extends EventEmitter {
       this.data = {
         ...d,
         ...raw,
+        ui: { ...d.ui, ...raw.ui },
         tmdb: { ...d.tmdb, ...raw.tmdb, apiKey: unseal(raw.tmdb?.apiKey) },
         prefs: { ...d.prefs, ...raw.prefs },
         party: { ...d.party, ...raw.party },
@@ -120,6 +124,7 @@ export class Settings extends EventEmitter {
     return {
       onboarded: d.onboarded,
       downloadDir: d.downloadDir,
+      ui: { ...d.ui },
       tmdb: { language: d.tmdb.language, hasKey: !!d.tmdb.apiKey },
       prefs: { ...d.prefs },
       party: { ...d.party },
@@ -131,6 +136,14 @@ export class Settings extends EventEmitter {
   update (patch = {}) {
     const d = this.data
     if (typeof patch.onboarded === 'boolean') d.onboarded = patch.onboarded
+    if (patch.ui && isLanguage(patch.ui.language) && patch.ui.language !== d.ui.language) {
+      d.ui.language = patch.ui.language
+      const l = LANGUAGES.find((x) => x.code === patch.ui.language)
+      // la langue des fiches TMDB suit celle de l'app (modifiable ensuite dans les options)
+      if (!patch.tmdb?.language) d.tmdb.language = l.tmdb
+      // pendant le premier lancement, la langue audio préférée suit aussi
+      if (!d.onboarded && !patch.prefs?.audioLang) d.prefs.audioLang = l.audio
+    }
     if (patch.tmdb) {
       if (typeof patch.tmdb.apiKey === 'string') d.tmdb.apiKey = patch.tmdb.apiKey.trim().slice(0, 400)
       if (TMDB_LANGS.has(patch.tmdb.language)) d.tmdb.language = patch.tmdb.language
@@ -150,7 +163,7 @@ export class Settings extends EventEmitter {
   }
 
   setDownloadDir (dir) {
-    if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw new Error('Dossier invalide')
+    if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw new Error(t('err.invalidFolder'))
     this.data.downloadDir = dir
     this.#save()
   }
@@ -158,7 +171,7 @@ export class Settings extends EventEmitter {
   addSource (def) {
     const s = cleanSource(def)
     const dup = this.data.sources.find((x) => (x.searchUrl ?? x.url) === (s.searchUrl ?? s.url))
-    if (dup) throw new Error(`Cette source existe déjà (${dup.name})`)
+    if (dup) throw new Error(t('err.duplicateSource', { name: dup.name }))
     this.data.sources.push(s)
     this.#save()
     return s
@@ -166,7 +179,7 @@ export class Settings extends EventEmitter {
 
   updateSource (id, patch = {}) {
     const s = this.data.sources.find((x) => x.id === id)
-    if (!s) throw new Error('Source introuvable')
+    if (!s) throw new Error(t('err.sourceNotFound'))
     if (typeof patch.enabled === 'boolean') s.enabled = patch.enabled
     if (typeof patch.name === 'string' && patch.name.trim()) s.name = patch.name.trim().slice(0, 80)
     if (s.type !== 'html' && typeof patch.apiKey === 'string' && patch.apiKey) s.apiKey = patch.apiKey.trim()

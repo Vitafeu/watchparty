@@ -1,13 +1,11 @@
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
-import { img, fmtBytes, fmtSpeed, fmtEta } from '../lib/format.js'
+import { img, fmtBytes, fmtSpeed, fmtEta, fmtPercent } from '../lib/format.js'
 import { Empty, Progress } from '../components/ui.jsx'
 import { IconDownload, IconPause, IconPlay, IconTrash, IconSearch } from '../components/Icons.jsx'
 
-const STATUS = { downloading: 'En cours', paused: 'En pause', error: 'Erreur' }
-
 export default function Downloads () {
-  const { api, library, downloads, settings, party } = useStore()
+  const { api, library, downloads, settings, party, t } = useStore()
   const { navigate } = useRouter()
   const [run] = useAction()
 
@@ -18,17 +16,17 @@ export default function Downloads () {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">Téléchargements</h1>
+          <h1 className="page-title">{t('downloads.title')}</h1>
           <p className="page-sub mono small">{settings.downloadDir}</p>
         </div>
-        {!settings.prefs.seedAfterDownload && <span className="pill">Le partage s'arrête quand un film est terminé</span>}
+        {!settings.prefs.seedAfterDownload && <span className="pill">{t('downloads.noSeedPill')}</span>}
       </div>
 
       {!items.length && (
         <Empty
           icon={IconDownload}
-          title="Aucun téléchargement en cours"
-          action={<button className="btn btn-primary" onClick={() => navigate('search')}><IconSearch />Trouver un film</button>}
+          title={t('downloads.empty')}
+          action={<button className="btn btn-primary" onClick={() => navigate('search')}><IconSearch />{t('library.findMovie')}</button>}
         />
       )}
 
@@ -43,21 +41,21 @@ export default function Downloads () {
               <div className="row" style={{ marginBottom: 8 }}>
                 <span className="dl-title">{it.meta.title}</span>
                 {it.meta.year && <span className="muted">{it.meta.year}</span>}
-                {inParty(it) && <span className="pill accent">Watchparty</span>}
-                {!live && it.status !== 'done' && !inParty(it) && <span className={'pill ' + (it.status === 'error' ? 'err' : 'warn')}>{STATUS[it.status]}</span>}
-                {phase === 'seeding' && <span className="pill ok">Partage</span>}
+                {inParty(it) && <span className="pill accent">{t('nav.party')}</span>}
+                {!live && it.status !== 'done' && !inParty(it) && <span className={'pill ' + (it.status === 'error' ? 'err' : 'warn')}>{t('status.' + it.status)}</span>}
+                {phase === 'seeding' && <span className="pill ok">{t('downloads.seeding')}</span>}
               </div>
               <Progress value={progress} ok={progress >= 1} indeterminate={phase === 'metadata'} />
               <div className="dl-stats">
-                {phase === 'metadata' && <span>Recherche des pairs…</span>}
+                {phase === 'metadata' && <span>{t('downloads.findingPeers')}</span>}
                 {live && phase !== 'metadata' && (
                   <>
-                    <span><b>{(progress * 100).toFixed(1)} %</b></span>
+                    <span><b>{fmtPercent(progress, 1)}</b></span>
                     <span>{fmtBytes(live.downloaded)} / {fmtBytes(live.length)}</span>
                     <span>↓ {fmtSpeed(live.speed)}</span>
                     <span>↑ {fmtSpeed(live.uploadSpeed)}</span>
-                    <span>{live.peers} pairs</span>
-                    {phase === 'downloading' && <span>Reste {fmtEta(live.eta)}</span>}
+                    <span>{t('downloads.peers', { count: live.peers })}</span>
+                    {phase === 'downloading' && <span>{t('downloads.eta', { eta: fmtEta(live.eta) })}</span>}
                   </>
                 )}
                 {it.status === 'error' && <span className="dead">{it.error}</span>}
@@ -66,16 +64,16 @@ export default function Downloads () {
             </div>
             <div className="row">
               {live && phase !== 'seeding' && (
-                <button className="btn btn-icon" title="Pause" onClick={() => run(() => api.downloads.pause(it.infoHash))}><IconPause /></button>
+                <button className="btn btn-icon" title={t('downloads.pause')} onClick={() => run(() => api.downloads.pause(it.infoHash))}><IconPause /></button>
               )}
               {!live && it.status !== 'done' && !inParty(it) && (
-                <button className="btn btn-icon" title="Reprendre" onClick={() => run(() => api.downloads.resume(it.infoHash))}><IconPlay /></button>
+                <button className="btn btn-icon" title={t('downloads.resume')} onClick={() => run(() => api.downloads.resume(it.infoHash))}><IconPlay /></button>
               )}
               {phase === 'seeding' && (
-                <button className="btn btn-sm" title="Arrêter le partage" onClick={() => run(() => api.downloads.pause(it.infoHash))}>Arrêter</button>
+                <button className="btn btn-sm" title={t('downloads.stopSeeding')} onClick={() => run(() => api.downloads.pause(it.infoHash))}>{t('downloads.stop')}</button>
               )}
               {it.status !== 'done' && !inParty(it) && (
-                <button className="btn btn-icon btn-danger" title="Annuler et supprimer" onClick={() => run(() => api.downloads.remove(it.infoHash, true))}><IconTrash /></button>
+                <button className="btn btn-icon btn-danger" title={t('downloads.cancel')} onClick={() => run(() => api.downloads.remove(it.infoHash, true))}><IconTrash /></button>
               )}
             </div>
           </div>

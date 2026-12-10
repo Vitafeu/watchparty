@@ -7,7 +7,7 @@ import { Empty, Loading } from '../components/ui.jsx'
 import { IconPlay, IconSearch, IconSettings, IconGlobe } from '../components/Icons.jsx'
 
 export default function Home () {
-  const { api, settings, library } = useStore()
+  const { api, settings, library, t } = useStore()
   const { navigate } = useRouter()
   const [rows, setRows] = useState(null)
   const [error, setError] = useState(null)
@@ -26,8 +26,8 @@ export default function Home () {
     <div className="page">
       {!settings.sources.length && (
         <div className="alert warn" style={{ marginBottom: 20 }}>
-          Aucune source configurée : tu ne pourras pas télécharger de film.{' '}
-          <a href="#" onClick={(e) => { e.preventDefault(); navigate('settings') }}>Ajouter une source</a>
+          {t('home.noSources')}{' '}
+          <a href="#" onClick={(e) => { e.preventDefault(); navigate('settings') }}>{t('home.addSource')}</a>
         </div>
       )}
 
@@ -35,11 +35,11 @@ export default function Home () {
         <div className="hero">
           <div className="hero-bg" style={{ backgroundImage: `url(${img(hero.backdropPath, 'w1280')})` }} />
           <div className="hero-body">
-            <span className="hero-kicker">Tendance cette semaine</span>
+            <span className="hero-kicker">{t('home.heroKicker')}</span>
             <h1>{hero.title}</h1>
             <p>{hero.overview}</p>
             <div className="row">
-              <button className="btn btn-primary btn-lg" onClick={() => openMovie(hero)}><IconPlay />Voir les options</button>
+              <button className="btn btn-primary btn-lg" onClick={() => openMovie(hero)}><IconPlay />{t('home.seeOptions')}</button>
               {hero.rating ? <span className="pill">★ {hero.rating.toFixed(1)}</span> : null}
               {hero.year && <span className="pill">{hero.year}</span>}
             </div>
@@ -49,15 +49,11 @@ export default function Home () {
 
       {ready.length > 0 && (
         <section className="section">
-          <h2 className="section-title">Prêts à regarder</h2>
+          <h2 className="section-title">{t('home.readyToWatch')}</h2>
           <div className="rowx">
             <div className="rowx-track">
               {ready.map((it) => (
-                <Poster
-                  key={it.infoHash}
-                  movie={{ ...it.meta, id: it.infoHash }}
-                  onClick={() => navigate('library', { open: it.infoHash })}
-                />
+                <Poster key={it.infoHash} movie={{ ...it.meta, id: it.infoHash }} onClick={() => navigate('library', { open: it.infoHash })} />
               ))}
             </div>
           </div>
@@ -68,22 +64,22 @@ export default function Home () {
         <div className="section">
           <Empty
             icon={IconGlobe}
-            title="Ajoute une clé TMDB pour voir les films populaires"
+            title={t('home.tmdbTitle')}
             action={
               <div className="row">
-                <button className="btn btn-primary" onClick={() => navigate('settings')}><IconSettings />Options</button>
-                <button className="btn" onClick={() => navigate('search', { tab: 'torrents' })}><IconSearch />Chercher sur mes sources</button>
+                <button className="btn btn-primary" onClick={() => navigate('settings')}><IconSettings />{t('nav.settings')}</button>
+                <button className="btn" onClick={() => navigate('search', { tab: 'torrents' })}><IconSearch />{t('home.searchSources')}</button>
               </div>
             }
           >
-            Affiches, résumés et tendances viennent de TMDB (gratuit). En attendant, tu peux chercher directement sur tes sources.
+            {t('home.tmdbText')}
           </Empty>
         </div>
       )}
 
       {hasTmdb && !rows && !error && <Loading />}
       {error && <div className="alert" style={{ marginTop: 20 }}>{error}</div>}
-      {rows?.map((r) => <PosterRow key={r.id} title={r.title} items={r.items} onOpen={openMovie} />)}
+      {rows?.map((r) => <PosterRow key={r.id} title={t('home.row.' + r.id)} items={r.items} onOpen={openMovie} />)}
     </div>
   )
 }

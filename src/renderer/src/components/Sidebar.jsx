@@ -3,23 +3,23 @@ import { useStore } from '../lib/store.jsx'
 import { IconHome, IconSearch, IconLibrary, IconDownload, IconUsers, IconSettings } from './Icons.jsx'
 
 const ITEMS = [
-  ['home', 'Accueil', IconHome],
-  ['search', 'Rechercher', IconSearch],
-  ['library', 'Librairie', IconLibrary],
-  ['downloads', 'Téléchargements', IconDownload],
-  ['party', 'Watchparty', IconUsers]
+  ['home', IconHome],
+  ['search', IconSearch],
+  ['library', IconLibrary],
+  ['downloads', IconDownload],
+  ['party', IconUsers]
 ]
 
 export default function Sidebar () {
   const { route, navigate } = useRouter()
-  const { downloads, party } = useStore()
+  const { downloads, party, t } = useStore()
   const active = route.name === 'movie' ? route.params.from ?? 'home' : route.name
   const dlCount = Object.values(downloads).filter((d) => d.phase !== 'seeding').length
 
-  const item = ([id, label, Icon]) => (
+  const item = ([id, Icon]) => (
     <button key={id} className={'nav-item' + (active === id ? ' active' : '')} onClick={() => navigate(id)}>
       <Icon />
-      {label}
+      {t('nav.' + id)}
       {id === 'downloads' && dlCount > 0 && <span className="nav-count">{dlCount}</span>}
     </button>
   )
@@ -31,13 +31,13 @@ export default function Sidebar () {
       <div className="nav-spacer" />
       {party?.active && route.name !== 'party' && (
         <div className="party-mini" role="button" tabIndex={0} onClick={() => navigate('party')} onKeyDown={(e) => e.key === 'Enter' && navigate('party')}>
-          <b>Watchparty en cours</b>
+          <b>{t('nav.partyActive')}</b>
           <span>
-            {party.meta?.title ?? 'En attente du film'} · {party.members.length} membre{party.members.length > 1 ? 's' : ''}
+            {party.meta?.title ?? t('nav.partyWaiting')} · {t('nav.members', { count: party.members.length })}
           </span>
         </div>
       )}
-      {item(['settings', 'Options', IconSettings])}
+      {item(['settings', IconSettings])}
     </nav>
   )
 }

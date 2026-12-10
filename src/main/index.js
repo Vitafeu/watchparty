@@ -12,6 +12,7 @@ import { PartyController } from './party/controller.js'
 import { warmUp } from './party/room.js'
 import { createMainWindow } from './window.js'
 import { registerIpc } from './ipc.js'
+import { t, setLanguage } from './i18n.js'
 
 // une seule instance : les ports torrent et le socket mpv ne se partagent pas
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -31,6 +32,8 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   const settings = new Settings().load()
+  setLanguage(settings.get().ui.language)
+  settings.on('change', (d) => setLanguage(d.ui.language))
   const library = new Library(settings)
   await library.init()
   const tmdb = new Tmdb(settings)
@@ -45,8 +48,8 @@ app.whenReady().then(async () => {
   downloads.on('change', () => send('downloads', downloads.snapshot()))
   downloads.on('error', (e) => send('toast', { kind: 'error', text: e }))
   downloads.on('completed', (ih) => {
-    const title = library.get(ih)?.meta?.title ?? 'Un film'
-    send('toast', { kind: 'ok', text: `${title} est prêt à être regardé.` })
+    const title = library.get(ih)?.meta?.title ?? t('toast.aMovie')
+    send('toast', { kind: 'ok', text: t('toast.ready', { title }) })
   })
   party.on('state', (s) => send('party', s))
   player.on('state', (s) => send('player', { open: true, ...s }))

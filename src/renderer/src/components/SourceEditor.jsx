@@ -4,33 +4,28 @@ import { useStore, useAction } from '../lib/store.jsx'
 import { Spinner } from './ui.jsx'
 import { IconGlobe, IconLink, IconPlus, IconTrash, IconCheck, IconRefresh, IconSearch } from './Icons.jsx'
 
-const TIPS = {
-  challenge: "Ce site affiche une vérification anti-robot que l'app ne peut pas passer seule. Ouvre-le, passe la vérification (case à cocher), puis ferme la fenêtre : l'analyse reprend avec ta session.",
-  network: "Vérifie que le site s'ouvre dans ton navigateur habituel. S'il est bloqué par ton fournisseur, ton DNS ou ton antivirus, l'app ne pourra pas y accéder non plus.",
-  blocked: "Le site refuse les connexions de l'app. Passe plutôt par Prowlarr, qui gère ses indexeurs lui-même.",
-  noresults: "Le site répond, mais je ne reconnais pas ses pages de résultats. Fais une recherche dans ton navigateur, copie l'adresse de la page de résultats et remplace le mot cherché par {q}. Sinon, passe par Prowlarr ou Jackett (Torznab).",
-  error: ''
-}
+const TIP_REASONS = ['challenge', 'network', 'blocked', 'noresults']
 
 function DetectError ({ error, onOpenSite }) {
+  const { t } = useStore()
   return (
     <div className="alert warn" style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <b>{error.message || "Je n'ai pas trouvé comment chercher sur ce site."}</b>
-      {TIPS[error.reason] && <span>{TIPS[error.reason]}</span>}
+      <b>{error.message || t('sources.detect.notFound')}</b>
+      {TIP_REASONS.includes(error.reason) && <span>{t('sources.tip.' + error.reason)}</span>}
       {(error.reason === 'challenge' || error.reason === 'noresults') && (
         <button className="btn btn-sm" style={{ alignSelf: 'flex-start' }} onClick={onOpenSite}>
-          <IconGlobe />Ouvrir le site et réessayer
+          <IconGlobe />{t('sources.openAndRetry')}
         </button>
       )}
       {error.tried?.length > 0 && (
         <details>
-          <summary className="small" style={{ cursor: 'pointer' }}>Détails de l'analyse ({error.tried.length} essais)</summary>
+          <summary className="small" style={{ cursor: 'pointer' }}>{t('sources.details', { count: error.tried.length })}</summary>
           <ul className="detect-log mono" style={{ margin: '8px 0 0', paddingLeft: 16 }}>
-            {error.tried.map((t, i) => (
+            {error.tried.map((x, i) => (
               <li key={i}>
-                {t.step}{t.render ? ' [navigateur]' : ''} — {t.url}
-                {' → '}{t.error ?? `${t.count ?? 0} résultat(s)${t.strategy ? ` (${t.strategy})` : ''}`}
-                {t.title ? ` « ${t.title} »` : ''}
+                {t('sources.step.' + x.step)}{x.render ? ` [${t('sources.browserMode')}]` : ''} — {x.url}
+                {' → '}{x.error ?? `${t('sources.results', { count: x.count ?? 0 })}${x.strategy ? ` (${x.strategy})` : ''}`}
+                {x.title ? ` “${x.title}”` : ''}
               </li>
             ))}
           </ul>
@@ -41,7 +36,7 @@ function DetectError ({ error, onOpenSite }) {
 }
 
 function AddSource ({ onAdded }) {
-  const { api, setSettings } = useStore()
+  const { api, setSettings, t } = useStore()
   const [input, setInput] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [showKey, setShowKey] = useState(false)
@@ -83,7 +78,9 @@ function AddSource ({ onAdded }) {
       setApiKey('')
       setResult(null)
       onAdded?.()
-    }, 'Source ajoutée')
+    }, t('sources.added'))
+
+  const kind = result?.type === 'torznab' ? 'Torznab' : result?.render ? t('sources.kind.browserSite') : t('sources.kind.site')
 
   return (
     <div className="card" style={{ background: 'var(--bg-2)' }}>
@@ -91,7 +88,7 @@ function AddSource ({ onAdded }) {
         <div className="grow">
           <input
             className="input"
-            placeholder="Adresse du site, ex. exemple.org (ou URL avec {q})"
+            placeholder={t('sources.addPlaceholder')}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && input.trim() && !detecting && detect()}
@@ -100,40 +97,34 @@ function AddSource ({ onAdded }) {
         </div>
         <button className="btn btn-primary" disabled={!input.trim() || detecting} onClick={detect}>
           {detecting ? <Spinner /> : <IconGlobe />}
-          {detecting ? 'Analyse…' : 'Analyser'}
+          {detecting ? t('sources.analyzing') : t('sources.analyze')}
         </button>
       </div>
 
       <button className="btn btn-sm btn-ghost" style={{ marginTop: 10 }} onClick={() => setShowKey((v) => !v)}>
-        {showKey ? 'Masquer' : 'Prowlarr / Jackett (Torznab) : clé API'}
+        {showKey ? t('common.hide') : t('sources.torznabKeyToggle')}
       </button>
       {showKey && (
         <div style={{ marginTop: 10 }}>
-          <input className="input" type="password" placeholder="Clé API Torznab (laisser vide pour un site web)" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
-          <div className="small faint" style={{ marginTop: 6 }}>
-            Pour Prowlarr, colle l'adresse du flux Torznab d'un indexeur (bouton « Copy Torznab Feed ») ou de toute l'instance, et sa clé API.
-          </div>
+          <input className="input" type="password" placeholder={t('sources.torznabKeyPlaceholder')} value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+          <div className="small faint" style={{ marginTop: 6 }}>{t('sources.torznabKeyHelp')}</div>
         </div>
       )}
 
-      {detecting && (
-        <div className="alert info" style={{ marginTop: 12 }}>
-          J'essaie de comprendre comment fonctionne la recherche sur ce site. Ça peut prendre jusqu'à une minute si le site est protégé.
-        </div>
-      )}
+      {detecting && <div className="alert info" style={{ marginTop: 12 }}>{t('sources.detecting')}</div>}
       {error && <DetectError error={error} onOpenSite={openSite} />}
 
       {result && (
         <div className="alert info" style={{ marginTop: 12 }}>
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div>
-              <b>✓ {result.name}</b> · {result.type === 'torznab' ? 'Torznab' : result.render ? 'site (mode navigateur)' : 'site web'}
+              <b>✓ {result.name}</b> · {kind}
               {result.searchUrl && <div className="small mono" style={{ marginTop: 4, opacity: 0.8, wordBreak: 'break-all' }}>{result.searchUrl}</div>}
               {result.sample?.length > 0 && (
                 <ul className="sample">{result.sample.map((s) => <li key={s}>{s}</li>)}</ul>
               )}
             </div>
-            <button className="btn btn-primary btn-sm" disabled={busy} onClick={add}><IconPlus />Ajouter</button>
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={add}><IconPlus />{t('common.add')}</button>
           </div>
         </div>
       )}
@@ -143,7 +134,7 @@ function AddSource ({ onAdded }) {
 
 // Connexion à Prowlarr : automatique si Prowlarr est installé sur ce PC
 function ProwlarrCard () {
-  const { api, settings, setSettings, toast } = useStore()
+  const { api, settings, setSettings, toast, t } = useStore()
   const existing = settings.sources.find((s) => s.type === 'prowlarr')
   const [busy, setBusy] = useState(false)
   const [manual, setManual] = useState(false)
@@ -159,9 +150,7 @@ function ProwlarrCard () {
       setSettings(r.settings)
       setManual(false)
       setApiKey('')
-      toast('ok', r.indexers.length
-        ? `Prowlarr connecté : ${r.indexers.length} indexeur(s)`
-        : 'Prowlarr connecté, mais aucun indexeur n\'y est encore configuré')
+      toast('ok', r.indexers.length ? t('prowlarr.connected', { count: r.indexers.length }) : t('prowlarr.connectedEmpty'))
     } catch (e) {
       setError(e.message)
       setManual(true)
@@ -178,20 +167,20 @@ function ProwlarrCard () {
         <div>
           <b style={{ fontSize: 15 }}>Prowlarr</b>
           {existing
-            ? <span className={'pill ' + (existing.indexerCount ? 'ok' : 'warn')} style={{ marginLeft: 10 }}>
-                <span className="dot" />{existing.indexerCount ? `${existing.indexerCount} indexeur(s)` : 'Aucun indexeur'}
+            ? (
+              <span className={'pill ' + (existing.indexerCount ? 'ok' : 'warn')} style={{ marginLeft: 10 }}>
+                <span className="dot" />{existing.indexerCount ? t('prowlarr.indexers', { count: existing.indexerCount }) : t('prowlarr.noIndexer')}
               </span>
-            : <span className="pill" style={{ marginLeft: 10 }}>Recommandé</span>}
+              )
+            : <span className="pill" style={{ marginLeft: 10 }}>{t('common.recommended')}</span>}
           <p className="muted small" style={{ marginTop: 6, maxWidth: 560 }}>
-            {existing
-              ? 'Tous les indexeurs que tu ajoutes dans Prowlarr sont utilisés automatiquement par WatchParty.'
-              : 'Si Prowlarr est installé sur ce PC, WatchParty le trouve tout seul et cherche sur tous ses indexeurs à la fois.'}
+            {existing ? t('prowlarr.connectedHelp') : t('prowlarr.help')}
           </p>
         </div>
         <div className="row">
-          {existing && <button className="btn btn-sm" onClick={openIndexers}><IconSearch />Gérer les indexeurs</button>}
+          {existing && <button className="btn btn-sm" onClick={openIndexers}><IconSearch />{t('prowlarr.manage')}</button>}
           <button className={'btn btn-sm' + (existing ? '' : ' btn-primary')} disabled={busy} onClick={() => connect()}>
-            {busy ? <Spinner /> : <IconLink />}{existing ? 'Reconnecter' : 'Connecter Prowlarr'}
+            {busy ? <Spinner /> : <IconLink />}{existing ? t('prowlarr.reconnect') : t('prowlarr.connect')}
           </button>
         </div>
       </div>
@@ -201,21 +190,17 @@ function ProwlarrCard () {
       {manual && (
         <div className="row" style={{ marginTop: 12 }}>
           <input className="input" style={{ maxWidth: 260 }} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://localhost:9696" spellCheck={false} />
-          <input className="input" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Clé API (Settings → General)" />
-          <button className="btn btn-primary" disabled={busy || !apiKey.trim()} onClick={() => connect({ url, apiKey })}>Connecter</button>
+          <input className="input" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={t('prowlarr.keyPlaceholder')} />
+          <button className="btn btn-primary" disabled={busy || !apiKey.trim()} onClick={() => connect({ url, apiKey })}>{t('prowlarr.connectShort')}</button>
         </div>
       )}
-      {existing && !existing.indexerCount && (
-        <div className="alert info" style={{ marginTop: 12 }}>
-          Ajoute des indexeurs dans Prowlarr (bouton « Gérer les indexeurs »), puis clique sur « Reconnecter ».
-        </div>
-      )}
+      {existing && !existing.indexerCount && <div className="alert info" style={{ marginTop: 12 }}>{t('prowlarr.addIndexersHint')}</div>}
     </div>
   )
 }
 
 export default function SourceEditor () {
-  const { api, settings, setSettings, toast } = useStore()
+  const { api, settings, setSettings, toast, t } = useStore()
   const [testing, setTesting] = useState(null)
   const [run] = useAction()
   const sources = settings?.sources ?? []
@@ -224,20 +209,23 @@ export default function SourceEditor () {
     setTesting(s.id)
     try {
       const r = await api.sources.test(s.id)
-      if (r.indexers === 0) toast('error', 'Aucun indexeur configuré dans Prowlarr')
-      else toast(r.count ? 'ok' : 'error', r.count ? `${s.name} : ${r.count} résultats pour « matrix »` : `${s.name} : aucun résultat`)
+      if (r.indexers === 0) toast('error', t('prowlarr.noIndexerConfigured'))
+      else if (r.count) toast('ok', t('sources.testOk', { name: s.name, count: r.count }))
+      else toast('error', t('sources.testEmpty', { name: s.name }))
     } catch (e) {
-      toast('error', `${s.name} : ${e.message}`)
+      toast('error', `${s.name}: ${e.message}`)
     } finally {
       setTesting(null)
     }
   }
 
+  const kindLabel = (s) => (s.type === 'prowlarr' ? 'Prowlarr' : s.type === 'torznab' ? 'Torznab' : s.render ? t('sources.kind.browser') : t('sources.kind.web'))
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <ProwlarrCard />
       <details>
-        <summary className="small muted" style={{ cursor: 'pointer', marginBottom: 10 }}>Ajouter un site web ou un flux Torznab</summary>
+        <summary className="small muted" style={{ cursor: 'pointer', marginBottom: 10 }}>{t('sources.addOther')}</summary>
         <AddSource />
       </details>
       {sources.length > 0 && (
@@ -246,21 +234,21 @@ export default function SourceEditor () {
             <div key={s.id} className="src">
               <span className={'pill' + (s.type === 'prowlarr' ? ' accent' : '')}>
                 {s.type === 'html' ? <IconGlobe width={13} height={13} /> : <IconLink width={13} height={13} />}
-                {s.type === 'prowlarr' ? 'Prowlarr' : s.type === 'torznab' ? 'Torznab' : s.render ? 'Navigateur' : 'Web'}
+                {kindLabel(s)}
               </span>
               <div style={{ minWidth: 0 }}>
                 <div className="src-name">{s.name}</div>
                 <div className="src-url">{s.searchUrl ?? s.url}</div>
               </div>
               <div className="row">
-                <button className="btn btn-sm btn-icon" title="Tester" disabled={testing === s.id} onClick={() => test(s)}>
+                <button className="btn btn-sm btn-icon" title={t('sources.test')} disabled={testing === s.id} onClick={() => test(s)}>
                   {testing === s.id ? <Spinner /> : <IconRefresh />}
                 </button>
-                <span className="switch" title={s.enabled ? 'Active' : 'Désactivée'}>
+                <span className="switch" title={s.enabled ? t('sources.enabled') : t('sources.disabled')}>
                   <input type="checkbox" checked={s.enabled} onChange={(e) => run(async () => setSettings(await api.sources.update(s.id, { enabled: e.target.checked })))} />
                   <i />
                 </span>
-                <button className="btn btn-sm btn-icon btn-danger" title="Supprimer" onClick={() => run(async () => setSettings(await api.sources.remove(s.id)))}>
+                <button className="btn btn-sm btn-icon btn-danger" title={t('common.delete')} onClick={() => run(async () => setSettings(await api.sources.remove(s.id)))}>
                   <IconTrash />
                 </button>
               </div>
@@ -269,9 +257,8 @@ export default function SourceEditor () {
         </div>
       )}
       {!sources.length && (
-        <div className="small muted"><IconCheck width={13} height={13} style={{ verticalAlign: -2 }} /> Aucune source pour l'instant. Tu pourras en ajouter à tout moment dans les options.</div>
+        <div className="small muted"><IconCheck width={13} height={13} style={{ verticalAlign: -2 }} /> {t('sources.none')}</div>
       )}
     </div>
   )
 }
-

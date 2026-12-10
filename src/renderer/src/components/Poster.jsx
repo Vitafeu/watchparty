@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { img } from '../lib/format.js'
 import { IconBack, IconNext } from './Icons.jsx'
+import { useT } from '../lib/store.jsx'
 
 export function Poster ({ movie, onClick, badge, footer, sub }) {
   const src = img(movie.posterPath)
@@ -20,6 +21,7 @@ export function Poster ({ movie, onClick, badge, footer, sub }) {
 
 /** Rangée horizontale d'affiches */
 export function PosterRow ({ title, items, onOpen }) {
+  const t = useT()
   const track = useRef(null)
   const scroll = (dir) => track.current?.scrollBy({ left: dir * track.current.clientWidth * 0.85, behavior: 'smooth' })
   if (!items?.length) return null
@@ -27,11 +29,11 @@ export function PosterRow ({ title, items, onOpen }) {
     <section className="section">
       <h2 className="section-title">{title}</h2>
       <div className="rowx">
-        <button className="rowx-nav l" onClick={() => scroll(-1)} aria-label="Précédent"><IconBack /></button>
+        <button className="rowx-nav l" onClick={() => scroll(-1)} aria-label={t('common.previous')}><IconBack /></button>
         <div className="rowx-track" ref={track}>
           {items.map((m) => <Poster key={m.id} movie={m} onClick={() => onOpen(m)} />)}
         </div>
-        <button className="rowx-nav r" onClick={() => scroll(1)} aria-label="Suivant"><IconNext /></button>
+        <button className="rowx-nav r" onClick={() => scroll(1)} aria-label={t('common.next')}><IconNext /></button>
       </div>
     </section>
   )

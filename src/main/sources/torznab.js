@@ -3,6 +3,7 @@
 // eux-mêmes les particularités de chaque site.
 
 import { XMLParser } from 'fast-xml-parser'
+import { t } from '../i18n.js'
 
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', parseTagValue: false })
 
@@ -39,7 +40,7 @@ export function searchUrl (url, apiKey, { query, imdbId }) {
 /** Transforme une réponse Torznab en résultats standard */
 export function parseResults (xml) {
   const doc = parser.parse(xml)
-  if (doc?.error) throw new Error(doc.error['@_description'] || 'Erreur Torznab')
+  if (doc?.error) throw new Error(doc.error['@_description'] || t('err.torznab'))
   const items = asArray(doc?.rss?.channel?.item)
   return items.map((it) => {
     const attrs = {}

@@ -8,13 +8,14 @@ import { targetResolution } from './media/rank.js'
 import { parseRelease } from './media/release.js'
 import { openVisible } from './services/http.js'
 import { normalizeUrl } from './sources/html/detect.js'
+import { t } from './i18n.js'
 
 const HASH_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/
 const EXTERNAL_HOSTS = new Set(['www.themoviedb.org', 'themoviedb.org', 'github.com', 'wiki.servarr.com', 'prowlarr.com'])
 
 const str = (v, max = 500) => (typeof v === 'string' ? v.slice(0, max) : '')
 const hash = (v) => {
-  if (typeof v !== 'string' || !HASH_RE.test(v)) throw new Error('Identifiant invalide')
+  if (typeof v !== 'string' || !HASH_RE.test(v)) throw new Error(t('err.invalidId'))
   return v
 }
 
@@ -62,7 +63,7 @@ export function registerIpc (ctx) {
     const u = new URL(str(url, 2000))
     // sites connus en https, ou l'interface locale de Prowlarr
     const local = ['localhost', '127.0.0.1'].includes(u.hostname) && /^https?:$/.test(u.protocol)
-    if (!local && (u.protocol !== 'https:' || !EXTERNAL_HOSTS.has(u.hostname))) throw new Error('Lien non autorisé')
+    if (!local && (u.protocol !== 'https:' || !EXTERNAL_HOSTS.has(u.hostname))) throw new Error(t('err.linkNotAllowed'))
     return shell.openExternal(u.href)
   })
 
@@ -75,7 +76,7 @@ export function registerIpc (ctx) {
   })
   handle('settings:pickDownloadDir', async () => {
     const res = await dialog.showOpenDialog(getWin(), {
-      title: 'Dossier des films',
+      title: t('dialog.moviesFolder'),
       defaultPath: settings.get().downloadDir,
       properties: ['openDirectory', 'createDirectory']
     })
@@ -129,7 +130,7 @@ export function registerIpc (ctx) {
   // --- téléchargements ---
   handle('downloads:start', async (resultId, movie) => {
     const r = sources.get(str(resultId, 64))
-    if (!r) throw new Error('Résultat expiré : relance la recherche.')
+    if (!r) throw new Error(t('err.resultExpired'))
     const src = await sources.resolve(resultId)
     // sans fiche TMDB : titre et année tirés du nom de la release
     const parsed = parseRelease(r.name)
@@ -148,10 +149,10 @@ export function registerIpc (ctx) {
   handle('library:list', () => library.list())
   handle('library:play', async (ih) => {
     hash(ih)
-    if (party.active && party.infoHash !== ih) throw new Error('Tu es dans une watchparty : quitte-la pour regarder un autre film.')
+    if (party.active && party.infoHash !== ih) throw new Error(t('err.inPartyOtherMovie'))
     if (party.active) return party.watch()
     const p = library.videoPath(ih)
-    if (!p) throw new Error('Fichier introuvable : il a peut-être été déplacé ou supprimé.')
+    if (!p) throw new Error(t('err.fileMissing'))
     await player.open(p, { title: library.get(ih)?.meta?.title })
     library.markPlayed(ih)
   })
@@ -161,6 +162,7 @@ export function registerIpc (ctx) {
   })
   handle('library:remove', (ih, deleteFiles) => downloads.remove(hash(ih), !!deleteFiles))
   handle('library:openFolder', () => shell.openPath(settings.get().downloadDir))
+  handle('library:disk', () => library.diskUsage())
 
   // --- watchparty ---
   const partyFrom = (from) => {
@@ -168,7 +170,7 @@ export function registerIpc (ctx) {
     if (from.type === 'result') return { type: 'result', resultId: str(from.resultId, 64), movie: from.movie ? movieArg(from.movie) : null }
     if (from.type === 'library') return { type: 'library', infoHash: hash(from.infoHash) }
     if (from.type === 'magnet') return { type: 'magnet', magnet: str(from.magnet, 8000) }
-    throw new Error('Source invalide')
+    throw new Error(t('err.invalidSource'))
   }
   handle('party:state', () => party.snapshot())
   handle('party:create', (opts) => party.create({ name: str(opts?.name, 24), from: partyFrom(opts?.from) }))
@@ -179,7 +181,7 @@ export function registerIpc (ctx) {
     const res = await dialog.showOpenDialog(getWin(), { properties: ['openFile'], filters: [{ name: 'Torrent', extensions: ['torrent'] }] })
     if (res.canceled || !res.filePaths[0]) return null
     const buf = await fs.readFile(res.filePaths[0])
-    if (buf.length > 5 * 1024 * 1024) throw new Error('Fichier .torrent trop gros (max 5 Mo)')
+    if (buf.length > 5 * 1024 * 1024) throw new Error(t('err.torrentTooBig'))
     return party.shareFrom({ type: 'file', buffer: buf })
   })
   handle('party:options', (o) => party.setOptions({ guestControl: !!o?.guestControl, autoLaunch: !!o?.autoLaunch }))
@@ -188,7 +190,7 @@ export function registerIpc (ctx) {
 
   // --- lecteur ---
   const guard = () => {
-    if (party.active && !party.canControl()) throw new Error('Le host a désactivé le contrôle de lecture pour les invités.')
+    if (party.active && !party.canControl()) throw new Error(t('err.hostControl'))
   }
   handle('player:toggle', () => {
     guard()

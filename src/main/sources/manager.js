@@ -10,15 +10,16 @@ import * as torznab from './torznab.js'
 import * as prowlarr from './prowlarr.js'
 import { infoHashFromMagnet } from './magnet.js'
 import { parseRelease, normalizeTitle } from '../media/release.js'
+import { t } from '../i18n.js'
 
 const MAX_CACHE = 3000
 const MAX_TORRENT = 5 * 1024 * 1024
 
 function withTimeout (promise, ms, label) {
-  let t
+  let timer
   return Promise.race([
-    promise.finally(() => clearTimeout(t)),
-    new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${label} : délai dépassé`)), ms) })
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(t('err.sourceTimeout', { name: label }))), ms) })
   ])
 }
 
@@ -55,7 +56,7 @@ export class SourceManager {
   /** Test rapide d'une source enregistrée */
   async test (id) {
     const s = this.settings.get().sources.find((x) => x.id === id)
-    if (!s) throw new Error('Source introuvable')
+    if (!s) throw new Error(t('err.sourceNotFound'))
     if (s.type === 'prowlarr') {
       const indexers = await this.#prowlarr(s.url, s.apiKey).indexers()
       this.settings.updateSource(s.id, { indexerCount: indexers.length })
@@ -81,7 +82,7 @@ export class SourceManager {
     if (!key) {
       const local = await prowlarr.findLocalConfig()
       if (!local) {
-        const e = new Error("Je n'ai pas trouvé d'installation de Prowlarr sur ce PC. Indique son adresse et sa clé API (Prowlarr → Settings → General → API Key).")
+        const e = new Error(t('err.prowlarrNotFound'))
         e.code = 'NOT_FOUND'
         throw e
       }
@@ -93,11 +94,11 @@ export class SourceManager {
     try {
       await api.status()
     } catch (e) {
-      if (/HTTP 401/.test(e.message)) throw new Error('Clé API refusée par Prowlarr.')
+      if (/HTTP 401/.test(e.message)) throw new Error(t('err.prowlarrKey'))
       if (/CONNECTION_REFUSED|ECONNREFUSED|fetch failed/i.test(e.message)) {
-        throw new Error(`Prowlarr ne répond pas sur ${base} : vérifie qu'il est lancé.`)
+        throw new Error(t('err.prowlarrDown', { url: base }))
       }
-      throw new Error(`Prowlarr injoignable sur ${base} : ${e.message}`)
+      throw new Error(t('err.prowlarrUnreachable', { url: base, error: e.message }))
     }
     const indexers = await api.indexers()
     const source = this.settings.upsertProwlarr({ url: base, apiKey: key, indexerCount: indexers.length })
@@ -225,7 +226,7 @@ export class SourceManager {
   /** -> { magnet } ou { torrent: Buffer } */
   async resolve (id) {
     const r = this.results.get(id)
-    if (!r) throw new Error('Résultat expiré : relance la recherche.')
+    if (!r) throw new Error(t('err.resultExpired'))
     const source = this.settings.get().sources.find((s) => s.id === r.sourceId)
     if (r.magnet) return { magnet: r.magnet }
 
@@ -234,7 +235,7 @@ export class SourceManager {
       if (got) return got
     }
     if (r.detailUrl && source?.type === 'html') {
-      if (!sameSite(r.detailUrl, source.url)) throw new Error('Lien de détail hors du site de la source')
+      if (!sameSite(r.detailUrl, source.url)) throw new Error(t('err.offsiteLink'))
       const page = await fetchPage(r.detailUrl, { render: source.render })
       const found = scrapeDetail(page.html, page.finalUrl || r.detailUrl)
       if (found?.magnet) {
@@ -246,14 +247,14 @@ export class SourceManager {
         if (got) return got
       }
     }
-    throw new Error('Impossible de récupérer le torrent sur la source.')
+    throw new Error(t('err.resolveFailed'))
   }
 
   async #download (url, source) {
     // Prowlarr/Jackett redirigent parfois vers un lien magnet : on suit les redirections à la main
     let current = url
     for (let i = 0; i < 5; i++) {
-      if (source?.type === 'html' && !sameSite(current, source.url)) throw new Error('Lien .torrent hors du site de la source')
+      if (source?.type === 'html' && !sameSite(current, source.url)) throw new Error(t('err.offsiteLink'))
       const res = await request(current, { redirect: 'manual', maxBytes: MAX_TORRENT, timeout: 20000 })
       if (res.redirect) {
         if (res.redirect.startsWith('magnet:')) return infoHashFromMagnet(res.redirect) ? { magnet: res.redirect } : null

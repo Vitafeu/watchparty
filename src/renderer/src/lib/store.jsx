@@ -1,5 +1,7 @@
 // État global de l'interface, alimenté par les événements du processus principal
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { translate } from '../../../shared/i18n/index.js'
+import { setFormatLanguage } from './format.js'
 
 const api = window.api
 const StoreCtx = createContext(null)
@@ -13,6 +15,14 @@ export function StoreProvider ({ children }) {
   const [player, setPlayer] = useState({ open: false })
   const [toasts, setToasts] = useState([])
   const toastId = useRef(0)
+
+  // langue de l'interface (anglais tant que les réglages ne sont pas chargés)
+  const lang = settings?.ui?.language ?? 'en'
+  setFormatLanguage(lang)
+  const t = useCallback((key, vars) => translate(lang, key, vars), [lang])
+  useEffect(() => {
+    document.documentElement.lang = lang
+  }, [lang])
 
   const toast = useCallback((kind, text) => {
     const id = ++toastId.current
@@ -43,13 +53,16 @@ export function StoreProvider ({ children }) {
   }, [toast, refreshInfo])
 
   const value = useMemo(
-    () => ({ api, settings, setSettings, info, refreshInfo, library, downloads, party, player, toasts, toast }),
-    [settings, info, refreshInfo, library, downloads, party, player, toasts, toast]
+    () => ({ api, t, lang, settings, setSettings, info, refreshInfo, library, downloads, party, player, toasts, toast }),
+    [t, lang, settings, info, refreshInfo, library, downloads, party, player, toasts, toast]
   )
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>
 }
 
 export const useStore = () => useContext(StoreCtx)
+
+/** Fonction de traduction de la langue courante */
+export const useT = () => useContext(StoreCtx).t
 
 /** Exécute une action asynchrone en affichant l'erreur éventuelle */
 export function useAction () {
