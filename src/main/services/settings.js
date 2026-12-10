@@ -52,19 +52,21 @@ function unseal (value) {
 const str = (v, max = 500) => (typeof v === 'string' ? v.slice(0, max) : '')
 
 function cleanSource (s) {
-  const type = s.type === 'torznab' ? 'torznab' : 'html'
+  const type = ['torznab', 'prowlarr'].includes(s.type) ? s.type : 'html'
+  const keyed = type !== 'html'
   const url = new URL(type === 'html' ? s.searchUrl.replace(/\{q\}/g, 'QQ') : s.url) // lève si invalide
   if (!/^https?:$/.test(url.protocol)) throw new Error('Adresse invalide')
   return {
     id: str(s.id, 40) || crypto.randomUUID(),
     type,
-    name: str(s.name, 80) || url.hostname,
+    name: str(s.name, 80) || (type === 'prowlarr' ? 'Prowlarr' : url.hostname),
     enabled: s.enabled !== false,
-    url: type === 'torznab' ? url.href : url.origin,
+    url: type === 'torznab' ? url.href : type === 'prowlarr' ? (url.origin + url.pathname).replace(/\/+$/, '') : url.origin,
     searchUrl: type === 'html' ? str(s.searchUrl, 1000) : undefined,
     render: type === 'html' ? !!s.render : undefined,
     strategy: type === 'html' && ['magnet', 'table', 'cards', 'links'].includes(s.strategy) ? s.strategy : undefined,
-    apiKey: type === 'torznab' ? s.apiKey ?? '' : undefined,
+    apiKey: keyed ? s.apiKey ?? '' : undefined,
+    indexerCount: type === 'prowlarr' && Number.isInteger(s.indexerCount) ? s.indexerCount : undefined,
     addedAt: s.addedAt || Date.now()
   }
 }
@@ -98,7 +100,7 @@ export class Settings extends EventEmitter {
     const disk = {
       ...this.data,
       tmdb: { ...this.data.tmdb, apiKey: seal(this.data.tmdb.apiKey) },
-      sources: this.data.sources.map((s) => (s.type === 'torznab' ? { ...s, apiKey: seal(s.apiKey) } : s))
+      sources: this.data.sources.map((s) => (s.type !== 'html' ? { ...s, apiKey: seal(s.apiKey) } : s))
     }
     fs.mkdirSync(path.dirname(this.file), { recursive: true })
     const tmp = this.file + '.tmp'
@@ -167,8 +169,23 @@ export class Settings extends EventEmitter {
     if (!s) throw new Error('Source introuvable')
     if (typeof patch.enabled === 'boolean') s.enabled = patch.enabled
     if (typeof patch.name === 'string' && patch.name.trim()) s.name = patch.name.trim().slice(0, 80)
-    if (s.type === 'torznab' && typeof patch.apiKey === 'string' && patch.apiKey) s.apiKey = patch.apiKey.trim()
+    if (s.type !== 'html' && typeof patch.apiKey === 'string' && patch.apiKey) s.apiKey = patch.apiKey.trim()
+    if (s.type === 'prowlarr' && Number.isInteger(patch.indexerCount)) s.indexerCount = patch.indexerCount
     this.#save()
+  }
+
+  /** Ajoute la source Prowlarr, ou met à jour celle qui existe déjà */
+  upsertProwlarr ({ url, apiKey, indexerCount }) {
+    const existing = this.data.sources.find((x) => x.type === 'prowlarr')
+    if (existing) {
+      Object.assign(existing, cleanSource({ ...existing, url, apiKey, indexerCount, enabled: true }))
+      this.#save()
+      return existing
+    }
+    const src = cleanSource({ type: 'prowlarr', name: 'Prowlarr', url, apiKey, indexerCount })
+    this.data.sources.unshift(src)
+    this.#save()
+    return src
   }
 
   removeSource (id) {

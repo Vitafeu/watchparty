@@ -26,8 +26,8 @@ export default function Settings () {
         <section className="card span2">
           <div className="card-title">Sources de films</div>
           <p className="muted" style={{ marginBottom: 14 }}>
-            Ajoute l'adresse d'un site : la recherche est détectée automatiquement. Pour un résultat plus fiable, branche Prowlarr ou
-            Jackett (Torznab). Tu es responsable de la légalité des sources que tu utilises.
+            Le plus simple est de connecter Prowlarr : tous ses indexeurs deviennent une seule source. Tu peux aussi ajouter un site
+            web ou un flux Torznab. Tu es responsable de la légalité des sources que tu utilises.
           </p>
           <SourceEditor />
         </section>

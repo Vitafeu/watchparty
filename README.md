@@ -33,7 +33,8 @@ src/
       http.js                réseau : requêtes limitées + navigateur caché pour les sites en JS
     sources/
       manager.js             recherche sur toutes les sources, dédoublonnage, résolution du lien
-      torznab.js             Prowlarr / Jackett
+      prowlarr.js            Prowlarr : détection de l'instance locale + recherche globale
+      torznab.js             flux Torznab (Jackett, indexeur Prowlarr seul...)
       magnet.js              outils magnet
       html/detect.js         détection automatique de la recherche sur un site
       html/scrape.js         extraction générique des résultats
@@ -57,6 +58,12 @@ src/
 test/                        tests node:test des modules purs
 scripts/                     build de mpv, vérification des binaires embarqués
 ```
+
+## Sources
+
+Le plus simple : installer Prowlarr, y ajouter ses indexeurs, puis « Connecter Prowlarr » dans WatchParty.
+La clé API est lue dans le `config.xml` de Prowlarr (`C:\ProgramData\Prowlarr` sous Windows, `~/.config/Prowlarr`
+ou `~/.config/prowlarr` sous Linux), et la recherche passe par `/api/v1/search` sur tous les indexeurs à la fois.
 
 ## Données
 

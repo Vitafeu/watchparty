@@ -60,7 +60,9 @@ export function registerIpc (ctx) {
   })
   handle('app:openExternal', (url) => {
     const u = new URL(str(url, 2000))
-    if (u.protocol !== 'https:' || !EXTERNAL_HOSTS.has(u.hostname)) throw new Error('Lien non autorisé')
+    // sites connus en https, ou l'interface locale de Prowlarr
+    const local = ['localhost', '127.0.0.1'].includes(u.hostname) && /^https?:$/.test(u.protocol)
+    if (!local && (u.protocol !== 'https:' || !EXTERNAL_HOSTS.has(u.hostname))) throw new Error('Lien non autorisé')
     return shell.openExternal(u.href)
   })
 
@@ -107,6 +109,10 @@ export function registerIpc (ctx) {
     return settings.publicView()
   })
   handle('sources:test', (id) => sources.test(str(id, 40)))
+  handle('sources:prowlarrConnect', async (opts) => {
+    const r = await sources.connectProwlarr({ url: str(opts?.url, 300), apiKey: str(opts?.apiKey, 100) })
+    return { ...r, settings: settings.publicView() }
+  })
   // fenêtre visible pour passer soi-même une vérification anti-robot
   handle('sources:openSite', (url) => openVisible(normalizeUrl(str(url, 2000)).href, getWin()))
 

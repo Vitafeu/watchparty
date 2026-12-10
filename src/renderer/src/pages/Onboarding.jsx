@@ -96,8 +96,8 @@ export default function Onboarding () {
     <>
       <h2>Tes sources</h2>
       <p className="muted">
-        Donne l'adresse d'un site : WatchParty trouve tout seul comment y chercher. Tu peux aussi brancher Prowlarr ou Jackett
-        (format Torznab), le plus fiable si tu en as un.
+        Le plus simple : installe Prowlarr, ajoute-y tes indexeurs, puis clique sur « Connecter Prowlarr ». WatchParty le
+        trouve tout seul. Tu peux aussi ajouter un site web ou un flux Torznab.
       </p>
       <SourceEditor />
     </>,

@@ -2,12 +2,12 @@
 import { useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { Spinner } from './ui.jsx'
-import { IconGlobe, IconLink, IconPlus, IconTrash, IconCheck, IconRefresh } from './Icons.jsx'
+import { IconGlobe, IconLink, IconPlus, IconTrash, IconCheck, IconRefresh, IconSearch } from './Icons.jsx'
 
 const TIPS = {
   challenge: "Ce site affiche une vérification anti-robot que l'app ne peut pas passer seule. Ouvre-le, passe la vérification (case à cocher), puis ferme la fenêtre : l'analyse reprend avec ta session.",
   network: "Vérifie que le site s'ouvre dans ton navigateur habituel. S'il est bloqué par ton fournisseur, ton DNS ou ton antivirus, l'app ne pourra pas y accéder non plus.",
-  blocked: "Le site refuse les connexions de l'app. Prowlarr ou Jackett (avec FlareSolverr) gèrent ce genre de site et s'ajoutent ici en Torznab.",
+  blocked: "Le site refuse les connexions de l'app. Passe plutôt par Prowlarr, qui gère ses indexeurs lui-même.",
   noresults: "Le site répond, mais je ne reconnais pas ses pages de résultats. Fais une recherche dans ton navigateur, copie l'adresse de la page de résultats et remplace le mot cherché par {q}. Sinon, passe par Prowlarr ou Jackett (Torznab).",
   error: ''
 }
@@ -141,6 +141,79 @@ function AddSource ({ onAdded }) {
   )
 }
 
+// Connexion à Prowlarr : automatique si Prowlarr est installé sur ce PC
+function ProwlarrCard () {
+  const { api, settings, setSettings, toast } = useStore()
+  const existing = settings.sources.find((s) => s.type === 'prowlarr')
+  const [busy, setBusy] = useState(false)
+  const [manual, setManual] = useState(false)
+  const [url, setUrl] = useState('http://localhost:9696')
+  const [apiKey, setApiKey] = useState('')
+  const [error, setError] = useState(null)
+
+  const connect = async (opts = {}) => {
+    setBusy(true)
+    setError(null)
+    try {
+      const r = await api.sources.prowlarrConnect(opts)
+      setSettings(r.settings)
+      setManual(false)
+      setApiKey('')
+      toast('ok', r.indexers.length
+        ? `Prowlarr connecté : ${r.indexers.length} indexeur(s)`
+        : 'Prowlarr connecté, mais aucun indexeur n\'y est encore configuré')
+    } catch (e) {
+      setError(e.message)
+      setManual(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openIndexers = () => api.app.openExternal((existing?.url ?? url) + '/indexers').catch((e) => toast('error', e.message))
+
+  return (
+    <div className="card" style={{ background: 'linear-gradient(135deg, rgba(139,123,255,.12), rgba(60,200,244,.05)), var(--bg-2)', borderColor: 'rgba(139,123,255,.3)' }}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div>
+          <b style={{ fontSize: 15 }}>Prowlarr</b>
+          {existing
+            ? <span className={'pill ' + (existing.indexerCount ? 'ok' : 'warn')} style={{ marginLeft: 10 }}>
+                <span className="dot" />{existing.indexerCount ? `${existing.indexerCount} indexeur(s)` : 'Aucun indexeur'}
+              </span>
+            : <span className="pill" style={{ marginLeft: 10 }}>Recommandé</span>}
+          <p className="muted small" style={{ marginTop: 6, maxWidth: 560 }}>
+            {existing
+              ? 'Tous les indexeurs que tu ajoutes dans Prowlarr sont utilisés automatiquement par WatchParty.'
+              : 'Si Prowlarr est installé sur ce PC, WatchParty le trouve tout seul et cherche sur tous ses indexeurs à la fois.'}
+          </p>
+        </div>
+        <div className="row">
+          {existing && <button className="btn btn-sm" onClick={openIndexers}><IconSearch />Gérer les indexeurs</button>}
+          <button className={'btn btn-sm' + (existing ? '' : ' btn-primary')} disabled={busy} onClick={() => connect()}>
+            {busy ? <Spinner /> : <IconLink />}{existing ? 'Reconnecter' : 'Connecter Prowlarr'}
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="alert warn" style={{ marginTop: 12 }}>{error}</div>}
+
+      {manual && (
+        <div className="row" style={{ marginTop: 12 }}>
+          <input className="input" style={{ maxWidth: 260 }} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://localhost:9696" spellCheck={false} />
+          <input className="input" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Clé API (Settings → General)" />
+          <button className="btn btn-primary" disabled={busy || !apiKey.trim()} onClick={() => connect({ url, apiKey })}>Connecter</button>
+        </div>
+      )}
+      {existing && !existing.indexerCount && (
+        <div className="alert info" style={{ marginTop: 12 }}>
+          Ajoute des indexeurs dans Prowlarr (bouton « Gérer les indexeurs »), puis clique sur « Reconnecter ».
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function SourceEditor () {
   const { api, settings, setSettings, toast } = useStore()
   const [testing, setTesting] = useState(null)
@@ -151,7 +224,8 @@ export default function SourceEditor () {
     setTesting(s.id)
     try {
       const r = await api.sources.test(s.id)
-      toast(r.count ? 'ok' : 'error', r.count ? `${s.name} : ${r.count} résultats pour « matrix »` : `${s.name} : aucun résultat`)
+      if (r.indexers === 0) toast('error', 'Aucun indexeur configuré dans Prowlarr')
+      else toast(r.count ? 'ok' : 'error', r.count ? `${s.name} : ${r.count} résultats pour « matrix »` : `${s.name} : aucun résultat`)
     } catch (e) {
       toast('error', `${s.name} : ${e.message}`)
     } finally {
@@ -161,14 +235,18 @@ export default function SourceEditor () {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <AddSource />
+      <ProwlarrCard />
+      <details>
+        <summary className="small muted" style={{ cursor: 'pointer', marginBottom: 10 }}>Ajouter un site web ou un flux Torznab</summary>
+        <AddSource />
+      </details>
       {sources.length > 0 && (
         <div className="src-list">
           {sources.map((s) => (
             <div key={s.id} className="src">
-              <span className="pill" title={s.type === 'torznab' ? 'Torznab' : 'Site web'}>
-                {s.type === 'torznab' ? <IconLink width={13} height={13} /> : <IconGlobe width={13} height={13} />}
-                {s.type === 'torznab' ? 'Torznab' : s.render ? 'Navigateur' : 'Web'}
+              <span className={'pill' + (s.type === 'prowlarr' ? ' accent' : '')}>
+                {s.type === 'html' ? <IconGlobe width={13} height={13} /> : <IconLink width={13} height={13} />}
+                {s.type === 'prowlarr' ? 'Prowlarr' : s.type === 'torznab' ? 'Torznab' : s.render ? 'Navigateur' : 'Web'}
               </span>
               <div style={{ minWidth: 0 }}>
                 <div className="src-name">{s.name}</div>

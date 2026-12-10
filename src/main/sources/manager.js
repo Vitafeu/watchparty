@@ -3,10 +3,11 @@
 // L'interface ne voit jamais les URL : elle manipule des identifiants de résultat.
 
 import crypto from 'node:crypto'
-import { fetchPage, fetchText, request } from '../services/http.js'
+import { fetchPage, fetchText, fetchJson, request } from '../services/http.js'
 import { detectSource, fillTemplate } from './html/detect.js'
 import { scrapeResults, scrapeDetail } from './html/scrape.js'
 import * as torznab from './torznab.js'
+import * as prowlarr from './prowlarr.js'
 import { infoHashFromMagnet } from './magnet.js'
 import { parseRelease, normalizeTitle } from '../media/release.js'
 
@@ -55,13 +56,58 @@ export class SourceManager {
   async test (id) {
     const s = this.settings.get().sources.find((x) => x.id === id)
     if (!s) throw new Error('Source introuvable')
+    if (s.type === 'prowlarr') {
+      const indexers = await this.#prowlarr(s.url, s.apiKey).indexers()
+      this.settings.updateSource(s.id, { indexerCount: indexers.length })
+      if (!indexers.length) return { count: 0, sample: [], indexers: 0 }
+    }
     const { results } = await this.#searchOne(s, { query: 'matrix' })
     return { count: results.length, sample: results.slice(0, 3).map((r) => r.name) }
   }
 
   // ---------- recherche ----------
 
+  #prowlarr (url, apiKey) {
+    return prowlarr.client(url, apiKey, (u, headers) => fetchJson(u, { headers, timeout: 60000 }))
+  }
+
+  /**
+   * Connecte Prowlarr : sans clé, on lit la configuration de l'instance locale.
+   * Vérifie l'accès, compte les indexeurs et enregistre la source.
+   */
+  async connectProwlarr ({ url, apiKey } = {}) {
+    let base = url ? prowlarr.normalizeBase(url) : null
+    let key = apiKey?.trim()
+    if (!key) {
+      const local = await prowlarr.findLocalConfig()
+      if (!local) {
+        const e = new Error("Je n'ai pas trouvé d'installation de Prowlarr sur ce PC. Indique son adresse et sa clé API (Prowlarr → Settings → General → API Key).")
+        e.code = 'NOT_FOUND'
+        throw e
+      }
+      key = local.apiKey
+      base = base ?? local.url
+    }
+    base = base ?? prowlarr.DEFAULT_URL
+    const api = this.#prowlarr(base, key)
+    try {
+      await api.status()
+    } catch (e) {
+      if (/HTTP 401/.test(e.message)) throw new Error('Clé API refusée par Prowlarr.')
+      if (/CONNECTION_REFUSED|ECONNREFUSED|fetch failed/i.test(e.message)) {
+        throw new Error(`Prowlarr ne répond pas sur ${base} : vérifie qu'il est lancé.`)
+      }
+      throw new Error(`Prowlarr injoignable sur ${base} : ${e.message}`)
+    }
+    const indexers = await api.indexers()
+    const source = this.settings.upsertProwlarr({ url: base, apiKey: key, indexerCount: indexers.length })
+    return { source: { id: source.id, url: base }, indexers }
+  }
+
   async #searchOne (s, { query, imdbId }) {
+    if (s.type === 'prowlarr') {
+      return { results: await this.#prowlarr(s.url, s.apiKey).search(query) }
+    }
     if (s.type === 'torznab') {
       const run = async (params) => {
         const { html } = await fetchText(torznab.searchUrl(s.url, s.apiKey, params), { timeout: 25000 })
@@ -137,14 +183,16 @@ export class SourceManager {
         const key = infoHash || `${normalizeTitle(raw.name)}|${Math.round((raw.size || 0) / 1e7)}`
         const prev = merged.get(key)
         if (prev && (prev.seeders ?? -1) >= (raw.seeders ?? -1)) {
-          if (!prev.sources.includes(s.name)) prev.sources.push(s.name)
+          const label = raw.indexer ? `${raw.indexer} (${s.name})` : s.name
+          if (!prev.sources.includes(label)) prev.sources.push(label)
           continue
         }
+        const label = raw.indexer ? `${raw.indexer} (${s.name})` : s.name
         merged.set(key, {
           ...raw,
           infoHash,
           sourceId: s.id,
-          sources: prev ? [...new Set([s.name, ...prev.sources])] : [s.name]
+          sources: prev ? [...new Set([label, ...prev.sources])] : [label]
         })
       }
     })

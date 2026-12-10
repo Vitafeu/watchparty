@@ -118,3 +118,21 @@ test('vérification anti-robot : échec expliqué', async () => {
   assert.equal(res.reason, 'challenge')
   assert.ok(res.tried.length >= 2)
 })
+
+test('Prowlarr : config.xml et résultats', async () => {
+  const { parseConfigXml, mapResults, normalizeBase } = await import('../src/main/sources/prowlarr.js')
+  const cfg = parseConfigXml('<Config><Port>9797</Port><UrlBase>prowlarr</UrlBase><ApiKey>0123456789abcdef0123456789abcdef</ApiKey></Config>')
+  assert.deepEqual(cfg, { apiKey: '0123456789abcdef0123456789abcdef', url: 'http://localhost:9797/prowlarr' })
+  assert.equal(parseConfigXml('<Config><ApiKey></ApiKey></Config>'), null)
+  assert.equal(normalizeBase('localhost:9696/'), 'http://localhost:9696')
+  const r = mapResults([
+    { title: 'Big.Buck.Bunny.2008.1080p', protocol: 'torrent', size: 10, seeders: 5, leechers: 1, downloadUrl: 'http://localhost:9696/1/download?x', magnetUrl: 'http://localhost:9696/1/download?m', indexer: 'Libre', categories: [{ id: 2040 }] },
+    { title: 'Big.Buck.Bunny.2008.720p', protocol: 'torrent', magnetUrl: `magnet:?xt=urn:btih:${H}`, categories: [2000] },
+    { title: 'Album', protocol: 'torrent', downloadUrl: 'http://x/1', categories: [{ id: 3000 }] },
+    { title: 'Usenet', protocol: 'usenet', downloadUrl: 'http://x/2' }
+  ])
+  assert.equal(r.length, 2)
+  assert.equal(r[0].torrentUrl, 'http://localhost:9696/1/download?x')
+  assert.equal(r[0].indexer, 'Libre')
+  assert.ok(r[1].magnet)
+})

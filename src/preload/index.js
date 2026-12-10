@@ -27,7 +27,8 @@ contextBridge.exposeInMainWorld('api', {
     update: (id, patch) => call('sources:update', id, patch),
     remove: (id) => call('sources:remove', id),
     test: (id) => call('sources:test', id),
-    openSite: (url) => call('sources:openSite', url)
+    openSite: (url) => call('sources:openSite', url),
+    prowlarrConnect: (opts) => call('sources:prowlarrConnect', opts)
   },
   catalog: {
     home: () => call('catalog:home'),
