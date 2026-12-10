@@ -90,3 +90,31 @@ test('Torznab', () => {
   assert.equal(r[1].torrentUrl, 'http://localhost:9696/dl/2')
   assert.equal(r[1].size, 500)
 })
+
+test('site "à fiches" : liens de films puis torrents sur la fiche', async () => {
+  const pages = {
+    'https://fiches.test/': '<html><head><title>Fiches</title></head><body>' + 'x'.repeat(300) + '<form action="/browse" method="get"><input type="search" name="keyword"></form></body></html>',
+    'https://fiches.test/browse?keyword=matrix': `<nav><a href="/genre/action">Action</a></nav>
+      <div class="grid"><a href="/movie/the-matrix-1999"><img alt="The Matrix"></a><a href="/movie/the-matrix-1999">The Matrix (1999)</a>
+      <a href="/movie/matrix-resurrections-2021">The Matrix Resurrections</a><a href="/browse?keyword=matrix&page=2">2</a></div>`,
+    'https://fiches.test/movie/the-matrix-1999': `<h1>The Matrix</h1><div class="dl"><span>1080p</span><a href="magnet:?xt=urn:btih:${H}&dn=The.Matrix.1999.1080p.BluRay">1080p</a></div>`
+  }
+  const res = await detectSource('fiches.test', {
+    fetchPage: async (url) => {
+      if (!(url in pages)) throw Object.assign(new Error('HTTP 404'), { code: 'HTTP', status: 404 })
+      return { html: pages[url], finalUrl: url }
+    }
+  })
+  assert.equal(res.ok, true)
+  assert.equal(res.strategy, 'links')
+  assert.equal(res.searchUrl, 'https://fiches.test/browse?keyword={q}')
+})
+
+test('vérification anti-robot : échec expliqué', async () => {
+  const res = await detectSource('protege.test', {
+    fetchPage: async () => { throw Object.assign(new Error('Le site affiche une vérification anti-robot'), { code: 'CHALLENGE' }) }
+  })
+  assert.equal(res.ok, false)
+  assert.equal(res.reason, 'challenge')
+  assert.ok(res.tried.length >= 2)
+})

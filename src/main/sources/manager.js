@@ -40,6 +40,7 @@ export class SourceManager {
   // ---------- configuration ----------
 
   async detect (input, { apiKey } = {}) {
+    console.log('[detect] analyse de', input)
     return detectSource(input, {
       fetchPage,
       torznabCaps: async (url) => {
@@ -72,7 +73,41 @@ export class SourceManager {
     }
     const url = fillTemplate(s.searchUrl, query)
     const page = await fetchPage(url, { render: s.render })
-    return scrapeResults(page.html, page.finalUrl || url)
+    const out = scrapeResults(page.html, page.finalUrl || url, { query })
+    if (out.strategy === 'links') return { results: await this.#expandDetails(s, out.results.slice(0, 6), query), strategy: 'links' }
+    return out
+  }
+
+  // Site "à fiches" : les torrents sont sur la page de chaque film
+  async #expandDetails (s, links, query) {
+    const words = normalizeTitle(query).split(' ').filter((w) => w.length >= 3)
+    const out = []
+    const queue = [...links]
+    const worker = async () => {
+      while (queue.length) {
+        const link = queue.shift()
+        if (!sameSite(link.detailUrl, s.url)) continue
+        try {
+          const page = await fetchPage(link.detailUrl, { render: s.render })
+          const { results } = scrapeResults(page.html, page.finalUrl || link.detailUrl)
+          if (results.length) {
+            for (const r of results) {
+              // "1080p BluRay" tout seul ne dit pas quel film c'est : on préfixe avec le titre de la fiche
+              const norm = normalizeTitle(r.name)
+              const name = words.every((w) => norm.includes(w)) ? r.name : `${link.name} ${r.name}`
+              out.push({ ...r, name, detailUrl: r.detailUrl ?? link.detailUrl })
+            }
+          } else {
+            const found = scrapeDetail(page.html, page.finalUrl || link.detailUrl)
+            if (found) out.push({ ...link, ...found, needsDetail: false })
+          }
+        } catch (e) {
+          console.log('[sources] fiche', link.detailUrl, e.message)
+        }
+      }
+    }
+    await Promise.all([worker(), worker(), worker()])
+    return out
   }
 
   /**

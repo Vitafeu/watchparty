@@ -4,7 +4,7 @@
 // Module pur (cheerio uniquement), testé dans test/scrape.test.js
 
 import * as cheerio from 'cheerio'
-import { parseSize, parseCount } from '../../media/release.js'
+import { parseSize, parseCount, normalizeTitle } from '../../media/release.js'
 import { magnetName, infoHashFromMagnet } from '../magnet.js'
 
 const SEED_RE = /^(seed(s|ers?)?|se|s|sources?|↑|up)$/i
@@ -221,17 +221,58 @@ function fromCards ($, base) {
 }
 
 /**
- * Extrait les résultats d'une page de recherche.
- * @returns {{ results: Array, strategy: 'magnet'|'table'|'cards'|null }}
+ * Stratégie D : sites "à fiches" (une page par film, avec ses torrents dedans).
+ * La page de recherche ne liste que des titres : on garde les liens dont le texte
+ * contient les mots cherchés. Les torrents sont lus ensuite sur chaque fiche.
  */
-export function scrapeResults (html, baseUrl) {
+function fromQueryLinks ($, base, query) {
+  const words = normalizeTitle(query).split(' ').filter((w) => w.length >= 3)
+  if (!words.length) return []
+  const baseHost = (() => { try { return new URL(base).hostname } catch { return '' } })()
+  const results = []
+  const seen = new Set()
+  $('a[href]').each((_, a) => {
+    if (results.length >= 30) return false
+    const $a = $(a)
+    const href = abs($a.attr('href'), base)
+    if (!href || seen.has(href)) return
+    try {
+      const u = new URL(href)
+      if (u.hostname !== baseHost) return
+      if (/[?&](q|s|query|search|keyword)=/i.test(u.search) || /\/(search|recherche|tag|genre|cat(egory)?|user|page)\b/i.test(u.pathname)) return
+    } catch { return }
+    const text = clean($a.attr('title') || $a.text() || $a.find('img').attr('alt'))
+    const norm = normalizeTitle(text)
+    if (text.length < 3 || text.length > 200 || !words.every((w) => norm.includes(w))) return
+    seen.add(href)
+    results.push({ name: text, magnet: null, torrentUrl: null, detailUrl: href, seeders: null, leechers: null, size: 0, needsDetail: true })
+  })
+  return results
+}
+
+/**
+ * Extrait les résultats d'une page de recherche.
+ * query : texte cherché (sert à reconnaître les sites "à fiches")
+ * @returns {{ results: Array, strategy: 'magnet'|'table'|'cards'|'links'|null }}
+ */
+export function scrapeResults (html, baseUrl, { query } = {}) {
   const $ = cheerio.load(html)
   $('script,style,noscript,svg').remove()
   for (const [strategy, fn] of [['magnet', fromMagnets], ['table', fromTables], ['cards', fromCards]]) {
     const results = fn($, baseUrl)
     if (results.length) return { results, strategy }
   }
+  if (query) {
+    const results = fromQueryLinks($, baseUrl, query)
+    if (results.length) return { results, strategy: 'links' }
+  }
   return { results: [], strategy: null }
+}
+
+/** Titre de la page (pour les diagnostics) */
+export function pageTitle (html) {
+  const m = /<title[^>]*>([^<]{0,200})/i.exec(html)
+  return m ? m[1].replace(/\s+/g, ' ').trim() : ''
 }
 
 /** Sur une page de détail : magnet, sinon lien .torrent */

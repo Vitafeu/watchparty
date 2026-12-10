@@ -26,6 +26,26 @@ function srcSession () {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/** Erreur réseau typée : code = 'CHALLENGE' | 'HTTP' | 'NETWORK' | 'TIMEOUT' */
+export class FetchError extends Error {
+  constructor (code, message, extra = {}) {
+    super(message)
+    this.code = code
+    Object.assign(this, extra)
+  }
+}
+
+const CHALLENGE_BODY_RE = /challenge-platform|cf-chl-|__cf_chl|turnstile|ddos-guard|captcha-delivery|px-captcha|hcaptcha|recaptcha/i
+
+// erreurs Chromium les plus courantes, en clair
+function netMessage (code, desc) {
+  if (code === -105) return 'Nom de domaine introuvable (site fermé ou bloqué par ton DNS)'
+  if (code === -202 || code === -200 || code === -201) return 'Certificat refusé : la connexion est interceptée (blocage du fournisseur, DNS filtrant ou antivirus)'
+  if (code === -118 || code === -7) return 'Le site ne répond pas'
+  if (code === -102 || code === -101 || code === -100) return 'Connexion refusée par le site'
+  return desc || 'Chargement impossible'
+}
+
 function checkUrl (url) {
   const u = new URL(url)
   if (!/^https?:$/.test(u.protocol)) throw new Error('Adresse non http(s)')
@@ -58,15 +78,33 @@ async function readLimited (res, max) {
 export async function request (url, { forSources = true, timeout = 15000, maxBytes = MAX_BYTES, headers = {}, redirect = 'follow' } = {}) {
   checkUrl(url)
   const fetcher = forSources ? srcSession().fetch.bind(srcSession()) : net.fetch
-  const res = await fetcher(url, {
-    headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', ...headers },
-    redirect,
-    signal: AbortSignal.timeout(timeout)
-  })
+  let res
+  try {
+    res = await fetcher(url, {
+      headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', ...headers },
+      redirect,
+      signal: AbortSignal.timeout(timeout)
+    })
+  } catch (e) {
+    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw new FetchError('TIMEOUT', 'Le site ne répond pas (délai dépassé)')
+    const m = /ERR_[A-Z_]+/.exec(e?.message ?? '')
+    if (m?.[0] === 'ERR_CERT_AUTHORITY_INVALID' || m?.[0]?.startsWith('ERR_CERT')) throw new FetchError('NETWORK', netMessage(-202))
+    if (m?.[0] === 'ERR_NAME_NOT_RESOLVED') throw new FetchError('NETWORK', netMessage(-105))
+    throw new FetchError('NETWORK', e?.message ?? 'Erreur réseau')
+  }
   if (redirect === 'manual' && res.status >= 300 && res.status < 400) {
     return { redirect: res.headers.get('location'), status: res.status, finalUrl: url }
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  if (!res.ok) {
+    // 403 / 503 avec une page de vérification anti-robot (Cloudflare, DDoS-Guard...)
+    if ([403, 429, 503].includes(res.status)) {
+      const text = (await readLimited(res, 512 * 1024).catch(() => Buffer.alloc(0))).toString('utf8')
+      if (res.headers.get('cf-mitigated') || CHALLENGE_BODY_RE.test(text) || CHALLENGE_RE.test(text.slice(0, 3000))) {
+        throw new FetchError('CHALLENGE', 'Le site affiche une vérification anti-robot', { status: res.status })
+      }
+    }
+    throw new FetchError('HTTP', `Le site a répondu HTTP ${res.status}`, { status: res.status })
+  }
   const body = await readLimited(res, maxBytes)
   return { body, status: res.status, finalUrl: res.url || url, type: res.headers.get('content-type') || '' }
 }
@@ -85,7 +123,7 @@ export async function fetchJson (url, opts) {
 
 let queue = Promise.resolve()
 
-export function renderPage (url, { timeout = 35000 } = {}) {
+export function renderPage (url, { timeout = 30000 } = {}) {
   checkUrl(url)
   const run = () => new Promise((resolve, reject) => {
     const win = new BrowserWindow({
@@ -103,6 +141,11 @@ export function renderPage (url, { timeout = 35000 } = {}) {
     })
     win.webContents.setAudioMuted(true)
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    // les scripts publicitaires tentent du WebRTC : inutile ici
+    win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+
+    let status = 0
+    win.webContents.on('did-navigate', (_e, _url, code) => { status = code })
 
     let settled = false
     const finish = (err, value) => {
@@ -112,19 +155,31 @@ export function renderPage (url, { timeout = 35000 } = {}) {
       if (!win.isDestroyed()) win.destroy()
       err ? reject(err) : resolve(value)
     }
-    const timer = setTimeout(() => finish(new Error('Délai dépassé')), timeout)
+    const timer = setTimeout(() => {
+      const challenged = !win.isDestroyed() && CHALLENGE_RE.test(win.webContents.getTitle())
+      finish(challenged
+        ? new FetchError('CHALLENGE', 'Le site affiche une vérification anti-robot')
+        : new FetchError('TIMEOUT', 'Le site ne répond pas (délai dépassé)'))
+    }, timeout)
 
     win.webContents.on('did-fail-load', (_e, code, desc, _url, isMainFrame) => {
-      if (isMainFrame && code !== -3) finish(new Error(desc || 'Chargement impossible'))
+      if (isMainFrame && code !== -3) finish(new FetchError('NETWORK', netMessage(code, desc)))
     })
     win.webContents.once('did-finish-load', async () => {
       try {
         // vérification anti-robot : on attend qu'elle laisse place à la vraie page
-        for (let i = 0; i < 20 && !win.isDestroyed() && CHALLENGE_RE.test(win.webContents.getTitle()); i++) await sleep(1000)
+        for (let i = 0; i < 15 && !win.isDestroyed() && CHALLENGE_RE.test(win.webContents.getTitle()); i++) await sleep(1000)
+        if (win.isDestroyed()) return
+        if (CHALLENGE_RE.test(win.webContents.getTitle())) {
+          // vérification interactive (case à cocher) : il faut un humain
+          return finish(new FetchError('CHALLENGE', 'Le site affiche une vérification anti-robot'))
+        }
         await sleep(1200) // laisse le JavaScript du site remplir la page
         if (win.isDestroyed()) return
         const html = await win.webContents.executeJavaScript('document.documentElement.outerHTML')
-        finish(null, { html, finalUrl: win.webContents.getURL() })
+        if (status >= 400 && CHALLENGE_BODY_RE.test(html)) return finish(new FetchError('CHALLENGE', 'Le site affiche une vérification anti-robot'))
+        if (status >= 400) return finish(new FetchError('HTTP', `Le site a répondu HTTP ${status}`, { status }))
+        finish(null, { html, finalUrl: win.webContents.getURL(), title: win.webContents.getTitle() })
       } catch (e) {
         finish(e)
       }
@@ -134,6 +189,29 @@ export function renderPage (url, { timeout = 35000 } = {}) {
   const p = queue.then(run, run)
   queue = p.catch(() => {})
   return p
+}
+
+/**
+ * Ouvre le site dans une vraie fenêtre, avec la session des sources : l'utilisateur
+ * peut passer lui-même une vérification anti-robot, les cookies obtenus servent
+ * ensuite aux recherches. Se résout quand la fenêtre est fermée.
+ */
+export function openVisible (url, parent) {
+  const u = checkUrl(url)
+  return new Promise((resolve) => {
+    const win = new BrowserWindow({
+      width: 1100,
+      height: 800,
+      parent: parent ?? undefined,
+      title: `Vérification — ${u.hostname}`,
+      autoHideMenuBar: true,
+      webPreferences: { session: srcSession(), sandbox: true, contextIsolation: true, nodeIntegration: false }
+    })
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+    win.on('closed', () => resolve())
+    win.loadURL(u.href, { userAgent: UA }).catch(() => {})
+  })
 }
 
 /** Page HTML, en direct ou via le navigateur caché */

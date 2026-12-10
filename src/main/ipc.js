@@ -6,6 +6,8 @@ import fs from 'node:fs/promises'
 import { releasesForMovie, releasesForQuery, currentScreen } from './catalog.js'
 import { targetResolution } from './media/rank.js'
 import { parseRelease } from './media/release.js'
+import { openVisible } from './services/http.js'
+import { normalizeUrl } from './sources/html/detect.js'
 
 const HASH_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/
 const EXTERNAL_HOSTS = new Set(['www.themoviedb.org', 'themoviedb.org', 'github.com', 'wiki.servarr.com', 'prowlarr.com'])
@@ -91,6 +93,7 @@ export function registerIpc (ctx) {
       url: str(def?.url, 2000),
       searchUrl: str(def?.searchUrl, 2000),
       render: !!def?.render,
+      strategy: str(def?.strategy, 10),
       apiKey: str(def?.apiKey, 200)
     })
     return settings.publicView()
@@ -104,6 +107,8 @@ export function registerIpc (ctx) {
     return settings.publicView()
   })
   handle('sources:test', (id) => sources.test(str(id, 40)))
+  // fenêtre visible pour passer soi-même une vérification anti-robot
+  handle('sources:openSite', (url) => openVisible(normalizeUrl(str(url, 2000)).href, getWin()))
 
   // --- catalogue (TMDB) ---
   handle('catalog:home', () => tmdb.home())

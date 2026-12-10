@@ -4,6 +4,42 @@ import { useStore, useAction } from '../lib/store.jsx'
 import { Spinner } from './ui.jsx'
 import { IconGlobe, IconLink, IconPlus, IconTrash, IconCheck, IconRefresh } from './Icons.jsx'
 
+const TIPS = {
+  challenge: "Ce site affiche une vérification anti-robot que l'app ne peut pas passer seule. Ouvre-le, passe la vérification (case à cocher), puis ferme la fenêtre : l'analyse reprend avec ta session.",
+  network: "Vérifie que le site s'ouvre dans ton navigateur habituel. S'il est bloqué par ton fournisseur, ton DNS ou ton antivirus, l'app ne pourra pas y accéder non plus.",
+  blocked: "Le site refuse les connexions de l'app. Prowlarr ou Jackett (avec FlareSolverr) gèrent ce genre de site et s'ajoutent ici en Torznab.",
+  noresults: "Le site répond, mais je ne reconnais pas ses pages de résultats. Fais une recherche dans ton navigateur, copie l'adresse de la page de résultats et remplace le mot cherché par {q}. Sinon, passe par Prowlarr ou Jackett (Torznab).",
+  error: ''
+}
+
+function DetectError ({ error, onOpenSite }) {
+  return (
+    <div className="alert warn" style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <b>{error.message || "Je n'ai pas trouvé comment chercher sur ce site."}</b>
+      {TIPS[error.reason] && <span>{TIPS[error.reason]}</span>}
+      {(error.reason === 'challenge' || error.reason === 'noresults') && (
+        <button className="btn btn-sm" style={{ alignSelf: 'flex-start' }} onClick={onOpenSite}>
+          <IconGlobe />Ouvrir le site et réessayer
+        </button>
+      )}
+      {error.tried?.length > 0 && (
+        <details>
+          <summary className="small" style={{ cursor: 'pointer' }}>Détails de l'analyse ({error.tried.length} essais)</summary>
+          <ul className="detect-log mono" style={{ margin: '8px 0 0', paddingLeft: 16 }}>
+            {error.tried.map((t, i) => (
+              <li key={i}>
+                {t.step}{t.render ? ' [navigateur]' : ''} — {t.url}
+                {' → '}{t.error ?? `${t.count ?? 0} résultat(s)${t.strategy ? ` (${t.strategy})` : ''}`}
+                {t.title ? ` « ${t.title} »` : ''}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  )
+}
+
 function AddSource ({ onAdded }) {
   const { api, setSettings } = useStore()
   const [input, setInput] = useState('')
@@ -21,11 +57,21 @@ function AddSource ({ onAdded }) {
     try {
       const r = await api.sources.detect(input, apiKey)
       if (r.ok) setResult(r)
-      else setError("Je n'ai pas trouvé comment chercher sur ce site. Tu peux coller directement l'adresse d'une page de résultats en remplaçant le texte cherché par {q}, ou passer par Prowlarr / Jackett (option Torznab).")
+      else setError(r)
     } catch (e) {
-      setError(e.message)
+      setError({ reason: 'error', message: e.message, tried: [] })
     } finally {
       setDetecting(false)
+    }
+  }
+
+  // l'utilisateur passe la vérification dans une vraie fenêtre, puis on relance
+  const openSite = async () => {
+    try {
+      await api.sources.openSite(input)
+      detect()
+    } catch (e) {
+      setError({ reason: 'error', message: e.message, tried: [] })
     }
   }
 
@@ -75,7 +121,7 @@ function AddSource ({ onAdded }) {
           J'essaie de comprendre comment fonctionne la recherche sur ce site. Ça peut prendre jusqu'à une minute si le site est protégé.
         </div>
       )}
-      {error && <div className="alert warn" style={{ marginTop: 12 }}>{error}</div>}
+      {error && <DetectError error={error} onOpenSite={openSite} />}
 
       {result && (
         <div className="alert info" style={{ marginTop: 12 }}>

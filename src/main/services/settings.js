@@ -63,6 +63,7 @@ function cleanSource (s) {
     url: type === 'torznab' ? url.href : url.origin,
     searchUrl: type === 'html' ? str(s.searchUrl, 1000) : undefined,
     render: type === 'html' ? !!s.render : undefined,
+    strategy: type === 'html' && ['magnet', 'table', 'cards', 'links'].includes(s.strategy) ? s.strategy : undefined,
     apiKey: type === 'torznab' ? s.apiKey ?? '' : undefined,
     addedAt: s.addedAt || Date.now()
   }

@@ -26,7 +26,8 @@ contextBridge.exposeInMainWorld('api', {
     add: (def) => call('sources:add', def),
     update: (id, patch) => call('sources:update', id, patch),
     remove: (id) => call('sources:remove', id),
-    test: (id) => call('sources:test', id)
+    test: (id) => call('sources:test', id),
+    openSite: (url) => call('sources:openSite', url)
   },
   catalog: {
     home: () => call('catalog:home'),
