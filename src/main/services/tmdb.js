@@ -25,15 +25,16 @@ const safePath = (p) => (typeof p === 'string' && PATH_RE.test(p) ? p : null)
 const yearOf = (d) => (typeof d === 'string' && /^\d{4}/.test(d) ? parseInt(d.slice(0, 4), 10) : null)
 
 /**
- * Converts a TMDB movie into the format used by the app.
+ * Converts a TMDB movie or series into the format used by the app.
  *
- * @param {object} m Movie as returned by the TMDB API.
- * @returns {{ id: number, mediaType: 'movie', title: string, originalTitle: string, year: number|null, overview: string, posterPath: string|null, backdropPath: string|null, rating: number|null, votes: number }} Movie.
+ * @param {object} m Movie or series as returned by the TMDB API.
+ * @param {'movie'|'tv'} [type] Kind; read from `media_type` (multi search) when not given.
+ * @returns {{ id: number, mediaType: 'movie'|'tv', title: string, originalTitle: string, year: number|null, overview: string, posterPath: string|null, backdropPath: string|null, rating: number|null, votes: number }} Movie or series.
  */
-export function mapMovie (m) {
+export function mapMovie (m, type) {
   return {
     id: m.id,
-    mediaType: 'movie',
+    mediaType: type ?? (m.media_type === 'tv' ? 'tv' : 'movie'),
     title: m.title ?? m.name ?? '',
     originalTitle: m.original_title ?? m.original_name ?? '',
     year: yearOf(m.release_date ?? m.first_air_date),
@@ -119,36 +120,38 @@ export class Tmdb {
   /**
    * Rows of the home page. Rows that fail or are empty are left out.
    *
-   * @returns {Promise<Array<{ id: string, title: string, items: object[] }>>} Rows of movies with a poster.
+   * @returns {Promise<Array<{ id: string, title: string, items: object[] }>>} Rows of movies and series with a poster.
    */
   async home () {
     const rows = [
-      ['trending', 'Trending this week', '/trending/movie/week'],
-      ['now', 'Now in theaters', '/movie/now_playing'],
-      ['popular', 'Popular', '/movie/popular'],
-      ['top', 'Top rated', '/movie/top_rated']
+      ['trending', 'Trending this week', '/trending/movie/week', 'movie'],
+      ['tvTrending', 'Series of the week', '/trending/tv/week', 'tv'],
+      ['now', 'Now in theaters', '/movie/now_playing', 'movie'],
+      ['popular', 'Popular', '/movie/popular', 'movie'],
+      ['tvPopular', 'Popular series', '/tv/popular', 'tv'],
+      ['top', 'Top rated', '/movie/top_rated', 'movie']
     ]
     const out = await Promise.allSettled(rows.map(([, , p]) => this.#get(p)))
     return rows
-      .map(([id, title], i) => ({
+      .map(([id, title, , type], i) => ({
         id,
         title,
-        items: out[i].status === 'fulfilled' ? out[i].value.results.map(mapMovie).filter((m) => m.posterPath) : []
+        items: out[i].status === 'fulfilled' ? out[i].value.results.map((m) => mapMovie(m, type)).filter((m) => m.posterPath) : []
       }))
       .filter((r) => r.items.length)
   }
 
   /**
-   * Searches movies by title.
+   * Searches movies and series by title.
    *
    * @param {string} query Text typed by the user.
-   * @returns {Promise<object[]>} Movies (see {@link mapMovie}).
+   * @returns {Promise<object[]>} Movies and series (see {@link mapMovie}), people left out.
    */
   async search (query) {
     const q = String(query ?? '').trim().slice(0, 200)
     if (!q) return []
-    const data = await this.#get('/search/movie', { query: q, include_adult: 'false' })
-    return data.results.map(mapMovie)
+    const data = await this.#get('/search/multi', { query: q, include_adult: 'false' })
+    return data.results.filter((m) => m.media_type === 'movie' || m.media_type === 'tv').map((m) => mapMovie(m))
   }
 
   /**
@@ -171,5 +174,55 @@ export class Tmdb {
       cast: (m.credits?.cast ?? []).slice(0, 8).map((c) => ({ name: c.name, character: c.character, profilePath: safePath(c.profile_path) })),
       recommendations: (m.recommendations?.results ?? []).map(mapMovie).filter((x) => x.posterPath).slice(0, 12)
     }
+  }
+
+  /**
+   * Full series page: details, creators, seasons, cast and recommendations.
+   *
+   * @param {number} id TMDB id of the series.
+   * @returns {Promise<object>} Series with `imdbId`, `genres`, `tagline`, `creators`, `seasons`, `cast`, `recommendations`.
+   * @throws {Error} If the id is invalid.
+   */
+  async show (id) {
+    if (!Number.isInteger(id) || id <= 0) throw new Error(t('err.invalidMovie'))
+    const m = await this.#get(`/tv/${id}`, { append_to_response: 'credits,recommendations,external_ids' })
+    const imdb = m.external_ids?.imdb_id
+    return {
+      ...mapMovie(m, 'tv'),
+      imdbId: typeof imdb === 'string' && /^tt\d+$/.test(imdb) ? imdb : null,
+      runtime: Array.isArray(m.episode_run_time) && m.episode_run_time.length ? m.episode_run_time[0] : null,
+      genres: (m.genres ?? []).map((g) => g.name),
+      tagline: m.tagline ?? '',
+      creators: (m.created_by ?? []).map((c) => c.name).slice(0, 3),
+      status: m.status ?? null,
+      // Specials (season 0) go last
+      seasons: (m.seasons ?? [])
+        .filter((x) => Number.isInteger(x.season_number) && x.episode_count > 0)
+        .map((x) => ({ number: x.season_number, name: x.name ?? '', episodeCount: x.episode_count, airDate: x.air_date ?? null, posterPath: safePath(x.poster_path) }))
+        .sort((a, b) => (a.number || 1000) - (b.number || 1000)),
+      cast: (m.credits?.cast ?? []).slice(0, 8).map((c) => ({ name: c.name, character: c.character, profilePath: safePath(c.profile_path) })),
+      recommendations: (m.recommendations?.results ?? []).map((x) => mapMovie(x, 'tv')).filter((x) => x.posterPath).slice(0, 12)
+    }
+  }
+
+  /**
+   * Episodes of one season.
+   *
+   * @param {number} id TMDB id of the series.
+   * @param {number} season Season number (0 for specials).
+   * @returns {Promise<Array<{ number: number, name: string, overview: string, airDate: string|null, stillPath: string|null, runtime: number|null }>>} Episodes.
+   * @throws {Error} If an argument is invalid.
+   */
+  async season (id, season) {
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(season) || season < 0 || season > 200) throw new Error(t('err.invalidMovie'))
+    const s = await this.#get(`/tv/${id}/season/${season}`)
+    return (s.episodes ?? []).map((e) => ({
+      number: e.episode_number,
+      name: e.name ?? '',
+      overview: e.overview ?? '',
+      airDate: e.air_date ?? null,
+      stillPath: safePath(e.still_path),
+      runtime: e.runtime ?? null
+    }))
   }
 }

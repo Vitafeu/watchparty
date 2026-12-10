@@ -29,13 +29,16 @@ function spotlight (e) {
  * @param {string} [props.sub] Text under the title (the year by default).
  */
 export function Poster ({ movie, onClick, badge, footer, sub }) {
+  const t = useT()
   const src = img(movie.posterPath)
   return (
     <button className="poster" onClick={onClick} title={movie.title} onMouseMove={spotlight}>
       <div className="img">
         {src ? <img src={src} alt="" loading="lazy" /> : <div className="noimg">{movie.title}</div>}
         {movie.rating ? <span className="rating">★ {movie.rating.toFixed(1)}</span> : null}
-        {badge && <span className="badge">{badge}</span>}
+        {badge
+          ? <span className="badge">{badge}</span>
+          : movie.mediaType === 'tv' && <span className="badge"><span className="pill">{t('show.badge')}</span></span>}
         {footer && <div className="overlay-bar">{footer}</div>}
       </div>
       <div className="p-title">{movie.title}</div>

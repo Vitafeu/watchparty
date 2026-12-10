@@ -1,6 +1,6 @@
 # WatchParty
 
-Desktop app (Windows, Linux) to find movies, download them in the best quality for your screen, and watch them alone or in a synchronized P2P watch party. Everyone has their own copy: no server, no lag.
+Desktop app (Windows, Linux) to find movies and series, download them in the best quality for your screen, and watch them alone or in a synchronized P2P watch party. Everyone has their own copy: no server, no lag.
 
 WatchParty provides no content. Users add their own sources and remain responsible for their legality.
 
@@ -60,7 +60,7 @@ src/
   shared/i18n/               translations (en, fr, de, es), shared by main and interface
   preload/index.js           secure bridge main <-> interface (window.api)
   renderer/                  React interface
-    src/pages/               Home, Search, Movie, Library, Downloads, Watch party, Settings, Onboarding
+    src/pages/               Home, Search, Movie, Show (series), Library, Downloads, Watch party, Settings, Onboarding
     src/components/          reusable components
     src/lib/                 global state, navigation, formatting
 test/                        node:test tests of the pure modules
@@ -75,6 +75,14 @@ scripts/                     mpv build, check of the bundled binaries, translati
 - Torrents: magnet links are reduced to their info hash, name and trackers; a torrent that would overwrite existing files, has a hidden name or contains no video is refused before anything is written; deleting a movie only deletes the torrent's own files.
 - Links from sources cannot point to devices on the local network (except the source's own server, e.g. a local Prowlarr).
 - mpv's command socket is private and randomly named. Installers are built with hardened Electron fuses.
+
+## Series
+
+A series page lists its seasons and episodes (TMDB). For each episode, WatchParty searches the
+sources for `Title S01E02` (TV search on Torznab, TV categories on Prowlarr) and ranks the versions
+like a movie; "Whole season" looks for season packs instead (`S01`, `Season 1`, `S01-S03`...).
+From a season pack, only the video files of that season are downloaded, and each one is recognized
+as an episode. The library shows one poster per series, and a watch party plays one episode at a time.
 
 ## Sources
 

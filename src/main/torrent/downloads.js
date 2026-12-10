@@ -8,7 +8,7 @@
 
 import WebTorrent from 'webtorrent'
 import { EventEmitter } from 'node:events'
-import { destroyAsync, pickMainFile, targetProblem, topLevelName, torrentFiles } from './util.js'
+import { destroyAsync, pickFiles, fileGroup, targetProblem, topLevelName, torrentFiles } from './util.js'
 import { infoHashFromMagnet, sanitizeMagnet } from '../sources/magnet.js'
 import { t } from '../i18n.js'
 
@@ -53,12 +53,13 @@ export class DownloadManager extends EventEmitter {
    * Starts a download.
    *
    * @param {{ magnet?: string, torrent?: Uint8Array }} src Magnet link (cleaned here) or .torrent content.
-   * @param {{ meta?: object, release?: object, dir?: string }} [info] Metadata saved with the movie,
-   *   and the folder to use (the movies folder by default).
+   * @param {{ meta?: object, release?: object, dir?: string, want?: { season: number, episode: number|null }|null }} [info]
+   *   Metadata saved with the movie, the folder to use (the movies folder by default) and,
+   *   for a series, the wanted episode or season (only those files are downloaded).
    * @returns {Promise<{ infoHash: string, already?: boolean }>} Info hash; `already` if the movie is already downloaded.
    * @throws {Error} If the source is invalid.
    */
-  async start (src, { meta, release, dir: forcedDir } = {}) {
+  async start (src, { meta, release, dir: forcedDir, want = null } = {}) {
     if (src.magnet) {
       const magnet = sanitizeMagnet(src.magnet)
       if (!magnet) throw new Error(t('err.invalidSource'))
@@ -126,13 +127,16 @@ export class DownloadManager extends EventEmitter {
       meta,
       release: release ?? this.library.get(infoHash)?.release,
       magnet: src.magnet ?? this.library.get(infoHash)?.magnet ?? null,
+      want,
       error: null
     })
 
     torrent.on('error', (e) => this.#fail(infoHash, e))
     torrent.on('ready', async () => {
-      entry.file = pickMainFile(torrent)
-      if (!entry.file) return this.#fail(infoHash, new Error(t('err.noVideo')))
+      const picked = pickFiles(torrent, want)
+      if (!picked) return this.#fail(infoHash, new Error(t('err.noVideo')))
+      // A season pack is followed as one file
+      entry.file = fileGroup(picked.files)
       try {
         await this.library.saveTorrentFile(infoHash, Buffer.from(torrent.torrentFile))
       } catch {}
@@ -141,6 +145,8 @@ export class DownloadManager extends EventEmitter {
         files: torrentFiles(torrent),
         filePath: entry.file.path,
         fileSize: entry.file.length,
+        episodes: picked.episodes,
+        want,
         magnet: this.library.get(infoHash)?.magnet || torrent.magnetURI
       })
     })
@@ -164,7 +170,7 @@ export class DownloadManager extends EventEmitter {
     const src = torrent ? { torrent } : item.magnet ? { magnet: item.magnet } : null
     if (!src) throw new Error(t('err.noResumeSource'))
     // The movie stays in the folder where it started
-    await this.start(src, { meta: item.meta, release: item.release, dir: item.dir })
+    await this.start(src, { meta: item.meta, release: item.release, dir: item.dir, want: item.want ?? null })
   }
 
   /**

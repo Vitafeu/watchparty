@@ -59,6 +59,31 @@ export function matchesMovie (release, movie) {
   return true
 }
 
+/**
+ * Does the release match the wanted episode or season of a series? The series title
+ * must appear in full, then:
+ * - for an episode: same season, the episode is in the release's range, and it is not a pack;
+ * - for a season: a pack covering that season (or a pack of the whole series).
+ *
+ * @param {{ name: string, parsed?: object }} release Release.
+ * @param {{ title?: string, originalTitle?: string }} show Series.
+ * @param {{ season: number, episode?: number|null }} want Wanted season, and episode if any.
+ * @returns {boolean} True if it matches.
+ */
+export function matchesShow (release, show, want) {
+  const name = ' ' + normalizeTitle(release.name) + ' '
+  const titles = [show.title, show.originalTitle].filter(Boolean).map(normalizeTitle).filter((t) => t.length > 0)
+  if (!titles.some((t) => name.includes(' ' + t + ' '))) return false
+  const p = release.parsed ?? {}
+  if (want.episode) {
+    if (p.pack || p.season !== want.season || !p.episode) return false
+    return want.episode >= p.episode && want.episode <= (p.episodeEnd ?? p.episode)
+  }
+  if (!p.pack) return false
+  if (p.season === null) return true // whole series
+  return want.season >= p.season && want.season <= (p.seasonEnd ?? p.season)
+}
+
 const SOURCE_SCORE = { remux: 12, bluray: 14, webdl: 12, webrip: 8, hdtv: 2, dvd: 0 }
 
 /**
@@ -138,8 +163,9 @@ export function scoreRelease (release, { target, prefs = {} }) {
   // Size
   const size = release.size || 0
   const maxGB = Number(prefs.maxSizeGB) || 0
-  if (maxGB > 0 && size > maxGB * GB) score -= 40
-  if (size > 0 && size < 300 * 1024 ** 2 && (p.resolution ?? 0) >= 1080) score -= 15 // too small to be genuine
+  // (the size limit is per movie or episode: it does not apply to season packs)
+  if (maxGB > 0 && size > maxGB * GB && !p.pack) score -= 40
+  if (size > 0 && size < 300 * 1024 ** 2 && (p.resolution ?? 0) >= 1080 && !p.pack) score -= 15 // too small to be genuine
 
   return { score: Math.round(score * 10) / 10, reasons }
 }
@@ -148,18 +174,20 @@ export function scoreRelease (release, { target, prefs = {} }) {
  * Sorts a list of releases for a movie.
  *
  * @param {object[]} releases Releases with their parsed names.
- * @param {{ movie?: object|null, screen?: object, prefs?: object }} [ctx] Movie, screen size and preferences.
+ * @param {{ movie?: object|null, show?: object, want?: { season: number, episode?: number|null }, screen?: object, prefs?: object }} [ctx]
+ *   Movie, or series with the wanted season/episode; screen size and preferences.
  * @returns {{ best: object|null, results: object[], hidden: object[], target: number }} `results` are the
  *   relevant releases sorted best first, `hidden` the irrelevant ones, `best` the recommended one.
  */
-export function rankReleases (releases, { movie, screen, prefs = {} } = {}) {
+export function rankReleases (releases, { movie, show, want, screen, prefs = {} } = {}) {
   const target = targetResolution(screen, prefs.maxResolution)
   const relevant = []
   const hidden = []
+  const matches = show ? (r) => matchesShow(r, show, want ?? {}) : (r) => matchesMovie(r, movie)
   for (const r of releases) {
     const { score, reasons } = scoreRelease(r, { target, prefs })
     const item = { ...r, score, reasons }
-    ;(matchesMovie(r, movie) ? relevant : hidden).push(item)
+    ;(matches(r) ? relevant : hidden).push(item)
   }
   const byScore = (a, b) => b.score - a.score || (b.seeders ?? 0) - (a.seeders ?? 0)
   relevant.sort(byScore)

@@ -85,25 +85,29 @@ export function normalizeBase (url) {
 
 /**
  * @param {Array<number|{ id: number }>} [cats] Categories of a result.
- * @returns {boolean} True for movies (2000-2999) or indexer-specific categories, or when unknown.
+ * @param {'movie'|'tv'} [kind='movie'] What is searched.
+ * @returns {boolean} True for movies (2000-2999) or TV (5000-5999), or indexer-specific
+ *   categories, or when unknown.
  */
-const isMovieCat = (cats) =>
+const isWantedCat = (cats, kind = 'movie') =>
   !Array.isArray(cats) || !cats.length || cats.some((c) => {
     const id = typeof c === 'number' ? c : c?.id
-    return id >= 2000 && id < 3000 || id >= 100000 // indexer-specific categories
+    const base = kind === 'tv' ? 5000 : 2000
+    return (id >= base && id < base + 1000) || id >= 100000 // indexer-specific categories
   })
 
 /**
  * Converts the results of `/api/v1/search` into the standard format (pure function).
- * Usenet results and non-movie categories are dropped.
+ * Usenet results and categories of the other kind are dropped.
  *
  * @param {*} json Response of the API.
+ * @param {'movie'|'tv'} [kind='movie'] What was searched.
  * @returns {object[]} Results with a magnet link or a download link.
  */
-export function mapResults (json) {
+export function mapResults (json, kind = 'movie') {
   if (!Array.isArray(json)) return []
   return json
-    .filter((r) => r && r.protocol !== 'usenet' && typeof r.title === 'string' && isMovieCat(r.categories))
+    .filter((r) => r && r.protocol !== 'usenet' && typeof r.title === 'string' && isWantedCat(r.categories, kind))
     .map((r) => {
       const magnet = typeof r.magnetUrl === 'string' && r.magnetUrl.startsWith('magnet:') ? r.magnetUrl : null
       // Otherwise: Prowlarr's download link (returns the .torrent or redirects to a magnet)
@@ -129,7 +133,7 @@ export function mapResults (json) {
  * @param {string} base Base address of the instance.
  * @param {string} apiKey API key.
  * @param {(url: string, headers: Record<string, string>) => Promise<*>} get JSON getter, injected (net fetch in the app).
- * @returns {{ status: () => Promise<object>, indexers: () => Promise<Array<{ id: number, name: string }>>, search: (query: string) => Promise<object[]> }} Client.
+ * @returns {{ status: () => Promise<object>, indexers: () => Promise<Array<{ id: number, name: string }>>, search: (query: string, kind?: 'movie'|'tv') => Promise<object[]> }} Client.
  */
 export function client (base, apiKey, get) {
   const call = (p, params = {}) => {
@@ -145,8 +149,9 @@ export function client (base, apiKey, get) {
       const list = await call('/indexer')
       return (Array.isArray(list) ? list : []).filter((i) => i.enable && i.protocol !== 'usenet').map((i) => ({ id: i.id, name: i.name }))
     },
-    async search (query) {
-      return mapResults(await call('/search', { query, type: 'search', limit: 100 }))
+    async search (query, kind = 'movie') {
+      const categories = kind === 'tv' ? 5000 : 2000
+      return mapResults(await call('/search', { query, type: 'search', categories, limit: 100 }), kind)
     }
   }
 }

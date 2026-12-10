@@ -103,6 +103,16 @@ export function img (path, size = 'w342') {
 }
 
 /**
+ * @param {number|null} season Season number.
+ * @param {number|null} episode Episode number.
+ * @returns {string} Episode code, e.g. `S01E05` (or `S01` without an episode).
+ */
+export function epLabel (season, episode) {
+  const pad = (n) => String(n ?? 0).padStart(2, '0')
+  return 'S' + pad(season) + (episode ? 'E' + pad(episode) : '')
+}
+
+/**
  * @param {number|null} r Vertical resolution.
  * @returns {string|null} "4K", "1080p"..., or null.
  */

@@ -86,7 +86,7 @@ export default function Search ({ tab: initialTab }) {
 
         {!loading && tab === 'movies' && movies && (
           movies.length
-            ? <div className="poster-grid">{movies.map((m) => <Poster key={m.id} movie={m} onClick={() => navigate('movie', { id: m.id, from: 'search' })} />)}</div>
+            ? <div className="poster-grid">{movies.map((m) => <Poster key={m.id} movie={m} onClick={() => navigate(m.mediaType === 'tv' ? 'show' : 'movie', { id: m.id, from: 'search' })} />)}</div>
             : <Empty title={t('search.noMovies')}>{t('search.noMoviesHint')}</Empty>
         )}
 

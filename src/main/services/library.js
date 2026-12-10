@@ -40,7 +40,7 @@ export function cleanMeta (m = {}) {
   const s = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
   const img = (p) => (typeof p === 'string' && /^\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(p) ? p : null)
   return {
-    mediaType: 'movie',
+    mediaType: m.mediaType === 'tv' ? 'tv' : 'movie',
     tmdbId: Number.isInteger(m.tmdbId) && m.tmdbId > 0 ? m.tmdbId : null,
     title: s(m.title, 200) || t('library.untitled'),
     originalTitle: s(m.originalTitle, 200),
@@ -50,6 +50,33 @@ export function cleanMeta (m = {}) {
     backdropPath: img(m.backdropPath),
     rating: typeof m.rating === 'number' && m.rating >= 0 && m.rating <= 10 ? m.rating : null
   }
+}
+
+/**
+ * Wanted episode or season of a series download.
+ *
+ * @param {*} w Raw value.
+ * @returns {{ season: number, episode: number|null }|null} Clean value, or null for a movie.
+ */
+export function cleanWant (w) {
+  if (!w || !Number.isInteger(w.season) || w.season < 0 || w.season > 200) return null
+  const episode = Number.isInteger(w.episode) && w.episode > 0 && w.episode < 5000 ? w.episode : null
+  return { season: w.season, episode }
+}
+
+/**
+ * Episodes contained in a series download.
+ *
+ * @param {*} list Raw list.
+ * @returns {Array<{ season: number|null, episode: number|null, filePath: string, fileSize: number }>} Clean list (relative paths only).
+ */
+export function cleanEpisodes (list) {
+  if (!Array.isArray(list)) return []
+  const n = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null)
+  return list
+    .filter((e) => e && typeof e.filePath === 'string' && e.filePath.length < 4096 && !path.isAbsolute(e.filePath))
+    .slice(0, 2000)
+    .map((e) => ({ season: n(e.season, 200), episode: n(e.episode, 5000), filePath: e.filePath, fileSize: Number.isFinite(e.fileSize) ? e.fileSize : 0 }))
 }
 
 const STATUSES = new Set(['downloading', 'paused', 'done', 'error'])
@@ -86,7 +113,9 @@ export function cleanSidecar (raw = {}, infoHash, dir) {
       ? { name: raw.release.name.slice(0, 300), sourceName: typeof raw.release.sourceName === 'string' ? raw.release.sourceName.slice(0, 200) : '' }
       : null,
     magnet: typeof raw.magnet === 'string' && raw.magnet.startsWith('magnet:?') && raw.magnet.length < 8192 ? raw.magnet : null,
-    error: typeof raw.error === 'string' ? raw.error.slice(0, 500) : null
+    error: typeof raw.error === 'string' ? raw.error.slice(0, 500) : null,
+    want: cleanWant(raw.want),
+    episodes: cleanEpisodes(raw.episodes)
   }
 }
 
@@ -219,7 +248,9 @@ export class Library extends EventEmitter {
       dir: this.settings.get().downloadDir,
       ...prev,
       ...patch,
-      meta: patch.meta ? cleanMeta(patch.meta) : prev?.meta ?? cleanMeta({})
+      meta: patch.meta ? cleanMeta(patch.meta) : prev?.meta ?? cleanMeta({}),
+      want: 'want' in patch ? cleanWant(patch.want) : prev?.want ?? null,
+      episodes: 'episodes' in patch ? cleanEpisodes(patch.episodes) : prev?.episodes ?? []
     }
     this.items.set(infoHash, item)
     this.#saveSoon()
@@ -257,12 +288,16 @@ export class Library extends EventEmitter {
 
   /**
    * @param {string} infoHash Info hash.
+   * @param {{ season: number, episode: number }|null} [episode] Episode of a series download.
    * @returns {string|null} Absolute path of the video file, if it exists inside the movie's folder.
    */
-  videoPath (infoHash) {
+  videoPath (infoHash, episode = null) {
     const item = this.items.get(infoHash)
-    if (!item?.filePath) return null
-    const p = path.resolve(item.dir, item.filePath)
+    const rel = episode
+      ? item?.episodes?.find((e) => e.season === episode.season && e.episode === episode.episode)?.filePath
+      : item?.filePath
+    if (!rel) return null
+    const p = path.resolve(item.dir, rel)
     if (!inside(item.dir, p)) return null
     return fs.existsSync(p) ? p : null
   }
@@ -295,6 +330,13 @@ export class Library extends EventEmitter {
         release: it.release ? { name: it.release.name, sourceName: it.release.sourceName, parsed: it.release.parsed ?? parseRelease(it.release.name) } : null,
         fileName: it.filePath ? path.basename(it.filePath) : null,
         fileSize: it.fileSize ?? 0,
+        want: it.want ?? null,
+        episodes: (it.episodes ?? []).map((e) => ({
+          season: e.season,
+          episode: e.episode,
+          fileSize: e.fileSize,
+          available: it.status === 'done' && !!this.videoPath(it.infoHash, e)
+        })),
         addedAt: it.addedAt,
         completedAt: it.completedAt ?? null,
         lastPlayedAt: it.lastPlayedAt ?? null,
@@ -313,16 +355,19 @@ export class Library extends EventEmitter {
     const items = {}
     let used = 0
     for (const it of this.items.values()) {
-      if (!it.filePath) continue
-      const p = path.resolve(it.dir, it.filePath)
-      if (!inside(it.dir, p)) continue
-      try {
-        const st = await fsp.stat(p)
-        // Files being downloaded may be sparse: count the blocks actually written when possible
-        const size = st.blocks ? Math.min(st.size, st.blocks * 512) : st.size
-        items[it.infoHash] = size
-        used += size
-      } catch {}
+      // A season pack counts all its episodes
+      const rels = it.episodes?.length ? it.episodes.map((e) => e.filePath) : it.filePath ? [it.filePath] : []
+      for (const rel of rels) {
+        const p = path.resolve(it.dir, rel)
+        if (!inside(it.dir, p)) continue
+        try {
+          const st = await fsp.stat(p)
+          // Files being downloaded may be sparse: count the blocks actually written when possible
+          const size = st.blocks ? Math.min(st.size, st.blocks * 512) : st.size
+          items[it.infoHash] = (items[it.infoHash] ?? 0) + size
+          used += size
+        } catch {}
+      }
     }
     let free = 0
     let total = 0

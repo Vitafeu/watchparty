@@ -143,10 +143,13 @@ export function parseRelease (rawName) {
   for (const m of years) if (m.index > 0) year = parseInt(m[1], 10)
   if (!year && years.length === 1 && years[0].index === 0 && words.trim().length === 4) year = parseInt(years[0][1], 10)
 
+  const ep = parseEpisode(words)
+
   // Title: everything before the year or the first technical marker
   const markers = [
     year ? words.search(new RegExp(`\\b${year}\\b`)) : -1,
-    words.search(/\b(2160p|1080[pi]|720p|480p|4k|uhd|multi|truefrench|french|vostfr|vff|vfq|bluray|blu-ray|web-?dl|webrip|hdtv|x26[45]|h26[45]|hevc|remux|complete|s\d{1,2}e\d{1,3})\b/i)
+    words.search(/\b(2160p|1080[pi]|720p|480p|4k|uhd|multi|truefrench|french|vostfr|vff|vfq|bluray|blu-ray|web-?dl|webrip|hdtv|x26[45]|h26[45]|hevc|remux|complete|integrale|int[eé]grale)\b/i),
+    ep.at
   ].filter((i) => i > 0)
   const cut = markers.length ? Math.min(...markers) : words.length
   const title = words.slice(0, cut).replace(/\s+/g, ' ').replace(/[\s-]+$/, '').trim()
@@ -163,8 +166,51 @@ export function parseRelease (rawName) {
     dolbyVision,
     audio,
     languages,
-    group: groupMatch ? groupMatch[1] : null
+    group: groupMatch ? groupMatch[1] : null,
+    season: ep.season,
+    seasonEnd: ep.seasonEnd,
+    episode: ep.episode,
+    episodeEnd: ep.episodeEnd,
+    pack: ep.pack
   }
+}
+
+/**
+ * Finds the season and episode of a series release.
+ *
+ * - `S02E05`, `S02E05E06`, `S02E05-E07`, `2x05`: one episode (or a few in a row);
+ * - `S02`, `S01-S03`, `Season 2`, `Saison 2`, `Staffel 2`, `Temporada 2`: a season pack;
+ * - `Complete`, `Integrale`: the whole series (pack without a season).
+ *
+ * @param {string} words Release name with separators turned into spaces.
+ * @returns {{ season: number|null, seasonEnd: number|null, episode: number|null, episodeEnd: number|null, pack: boolean, at: number }}
+ *   Numbers found; `pack` is true for a season or series pack; `at` is where the marker starts (-1 if none).
+ */
+export function parseEpisode (words) {
+  const none = { season: null, seasonEnd: null, episode: null, episodeEnd: null, pack: false, at: -1 }
+  let m = /\bs(\d{1,2})\s?e(\d{1,3})(?:\s?-?\s?e?(\d{1,3}))?\b/i.exec(words)
+  if (m) {
+    const end = m[3] ? parseInt(m[3], 10) : null
+    const episode = parseInt(m[2], 10)
+    return { ...none, season: parseInt(m[1], 10), episode, episodeEnd: end && end > episode ? end : null, at: m.index }
+  }
+  m = /\b(\d{1,2})x(\d{2,3})\b/i.exec(words)
+  if (m) return { ...none, season: parseInt(m[1], 10), episode: parseInt(m[2], 10), at: m.index }
+  m = /\bs(\d{1,2})(?:\s?-\s?s?(\d{1,2}))?\b/i.exec(words)
+  if (m) {
+    const season = parseInt(m[1], 10)
+    const end = m[2] ? parseInt(m[2], 10) : null
+    return { ...none, season, seasonEnd: end && end > season ? end : null, pack: true, at: m.index }
+  }
+  m = /\b(season|saison|staffel|temporada|stagione)\s?(\d{1,2})(?:\s?-\s?(\d{1,2}))?\b/i.exec(words)
+  if (m) {
+    const season = parseInt(m[2], 10)
+    const end = m[3] ? parseInt(m[3], 10) : null
+    return { ...none, season, seasonEnd: end && end > season ? end : null, pack: true, at: m.index }
+  }
+  m = /\b(complete(?:\s(?:series|serie|collection))?|int[eé]grale)\b/i.exec(words)
+  if (m) return { ...none, pack: true, at: m.index }
+  return none
 }
 
 /** Human-readable labels, shared with the interface. */

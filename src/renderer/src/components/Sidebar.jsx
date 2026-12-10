@@ -20,7 +20,7 @@ const ITEMS = [
 export default function Sidebar () {
   const { route, navigate } = useRouter()
   const { downloads, party, t } = useStore()
-  const active = route.name === 'movie' ? route.params.from ?? 'home' : route.name
+  const active = route.name === 'movie' || route.name === 'show' ? route.params.from ?? 'home' : route.name
   const dlCount = Object.values(downloads).filter((d) => d.phase !== 'seeding').length
 
   // The aisle light glides to the active entry

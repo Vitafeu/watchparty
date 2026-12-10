@@ -14,7 +14,7 @@ import es from '../src/shared/i18n/es.js'
 
 // Keys built at runtime (`t('nav.' + id)`): prefix -> possible endings
 const DYNAMIC = {
-  'home.row.': ['trending', 'now', 'popular', 'top'],
+  'home.row.': ['trending', 'now', 'popular', 'top', 'tvTrending', 'tvPopular'],
   'lang.': ['fr', 'en', 'de', 'it', 'es', 'multi', 'vostfr', 'orig'],
   'nav.': ['home', 'search', 'library', 'downloads', 'party', 'settings'],
   'party.conn.': ['connecting', 'searching', 'ready'],

@@ -48,7 +48,7 @@ export default function Movie ({ id }) {
   }, [id])
 
   // Is this movie already in the library?
-  const owned = library.find((it) => it.meta?.tmdbId === id && it.status !== 'error')
+  const owned = library.find((it) => it.meta?.tmdbId === id && it.meta?.mediaType !== 'tv' && it.status !== 'error')
   const live = owned ? downloads[owned.infoHash] : null
 
   const download = (r) =>

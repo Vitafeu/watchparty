@@ -4,7 +4,7 @@
 
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
-import { img, fmtBytes, fmtSpeed, fmtEta, fmtPercent } from '../lib/format.js'
+import { img, fmtBytes, fmtSpeed, fmtEta, fmtPercent, epLabel } from '../lib/format.js'
 import { Empty, Progress } from '../components/ui.jsx'
 import { IconDownload, IconPause, IconPlay, IconTrash, IconSearch } from '../components/Icons.jsx'
 
@@ -44,7 +44,10 @@ export default function Downloads () {
             <div className="thumb">{it.meta.posterPath && <img src={img(it.meta.posterPath, 'w185')} alt="" />}</div>
             <div style={{ minWidth: 0 }}>
               <div className="row" style={{ marginBottom: 8 }}>
-                <span className="dl-title">{it.meta.title}</span>
+                <span className="dl-title">
+                  {it.meta.title}
+                  {it.want && <span className="muted"> {it.want.episode ? epLabel(it.want.season, it.want.episode) : t('show.seasonN', { n: it.want.season })}</span>}
+                </span>
                 {it.meta.year && <span className="muted">{it.meta.year}</span>}
                 {inParty(it) && <span className="pill accent">{t('nav.party')}</span>}
                 {!live && it.status !== 'done' && !inParty(it) && <span className={'pill ' + (it.status === 'error' ? 'err' : 'warn')}>{t('status.' + it.status)}</span>}

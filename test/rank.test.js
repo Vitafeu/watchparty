@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseRelease } from '../src/main/media/release.js'
-import { rankReleases, screenClass, targetResolution, matchesMovie } from '../src/main/media/rank.js'
+import { rankReleases, screenClass, targetResolution, matchesMovie, matchesShow } from '../src/main/media/rank.js'
 
 const GB = 1024 ** 3
 /**
@@ -56,4 +56,21 @@ test('4K screen + English: prefers 4K', () => {
 test('dead torrent never picked', () => {
   const { best } = rankReleases([rel('Dune.Part.Two.2024.MULTi.1080p.BluRay.x265', 0, 6)], { movie, prefs: { audioLang: 'fr' } })
   assert.equal(best, null)
+})
+
+test('series: an episode only matches that episode, a season only its packs', () => {
+  const show = { title: 'Dark', originalTitle: 'Dark' }
+  const ep = { season: 2, episode: 3 }
+  assert.ok(matchesShow(rel('Dark.S02E03.1080p.WEB', 10, 1), show, ep))
+  assert.ok(matchesShow(rel('Dark.S02E02E03.1080p.WEB', 10, 1), show, ep))
+  assert.ok(!matchesShow(rel('Dark.S02E04.1080p.WEB', 10, 1), show, ep))
+  assert.ok(!matchesShow(rel('Dark.S02.1080p.WEB', 10, 8), show, ep))
+  assert.ok(!matchesShow(rel('Darkness.S02E03.1080p', 10, 1), show, ep))
+  const season = { season: 2, episode: null }
+  assert.ok(matchesShow(rel('Dark.S02.1080p.WEB', 10, 8), show, season))
+  assert.ok(matchesShow(rel('Dark.S01-S03.1080p', 10, 20), show, season))
+  assert.ok(!matchesShow(rel('Dark.S02E03.1080p.WEB', 10, 1), show, season))
+  // the size limit is per episode, not per season pack
+  const ranked = rankReleases([rel('Dark.S02.1080p.WEB', 50, 12)], { show, want: season, screen: { width: 1920, height: 1080 }, prefs: { maxSizeGB: 4 } })
+  assert.ok(ranked.best)
 })

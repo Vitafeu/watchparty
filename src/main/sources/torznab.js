@@ -52,15 +52,20 @@ export function capsUrl (url, apiKey) {
 }
 
 /**
- * Search address: by IMDb id when known (more precise), otherwise by text.
- * Restricted to the movies category (2000).
+ * Search address. Movies: by IMDb id when known (more precise), otherwise by text, in the
+ * movies category (2000). Series: TV search by title with season and episode, in the TV
+ * category (5000).
  *
  * @param {string} url Torznab endpoint.
  * @param {string} [apiKey] API key.
- * @param {{ query?: string, imdbId?: string|null }} search Text or IMDb id (`tt1234567`).
+ * @param {{ query?: string, imdbId?: string|null, kind?: 'movie'|'tv', season?: number|null, episode?: number|null }} search
+ *   Text or IMDb id (`tt1234567`); for a series, the season and episode.
  * @returns {string} Search address.
  */
-export function searchUrl (url, apiKey, { query, imdbId }) {
+export function searchUrl (url, apiKey, { query, imdbId, kind = 'movie', season = null, episode = null }) {
+  if (kind === 'tv') {
+    return withParams(url, { t: 'tvsearch', q: query, season, ep: episode, apikey: apiKey, cat: 5000 })
+  }
   if (imdbId) {
     return withParams(url, { t: 'movie', imdbid: imdbId.replace(/^tt/, ''), apikey: apiKey, cat: 2000 })
   }

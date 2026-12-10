@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
-import { img, fmtBytes, fmtSpeed, fmtPercent, colorFor } from '../lib/format.js'
+import { img, fmtBytes, fmtSpeed, fmtPercent, colorFor, epLabel } from '../lib/format.js'
 import { Empty, Progress, Spinner, Toggle } from '../components/ui.jsx'
 import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm } from '../components/Icons.jsx'
 
@@ -88,14 +88,25 @@ function FilmChooser () {
   const { api, library, t } = useStore()
   const [magnet, setMagnet] = useState('')
   const [run, busy] = useAction()
-  const ready = library.filter((it) => it.status === 'done' && it.available)
+  // Movies, and each available episode of the series (a season pack gives several choices)
+  const ready = library.filter((it) => it.status === 'done' && it.available).flatMap((it) => {
+    if (it.meta.mediaType !== 'tv') return [{ value: it.infoHash, label: it.meta.title + (it.meta.year ? ` (${it.meta.year})` : '') }]
+    return it.episodes.filter((e) => e.available && e.episode).map((e) => ({
+      value: `${it.infoHash}:${e.season}:${e.episode}`,
+      label: `${it.meta.title} ${epLabel(e.season, e.episode)}`
+    }))
+  })
+  const share = (value) => {
+    const [infoHash, season, episode] = value.split(':')
+    return api.party.share({ type: 'library', infoHash, want: season ? { season: Number(season), episode: Number(episode) } : null })
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {ready.length > 0 && (
-        <select className="input" defaultValue="" onChange={(e) => e.target.value && run(() => api.party.share({ type: 'library', infoHash: e.target.value }))}>
+        <select className="input" defaultValue="" onChange={(e) => e.target.value && run(() => share(e.target.value))}>
           <option value="" disabled>{t('party.chooser.fromLibrary')}</option>
-          {ready.map((it) => <option key={it.infoHash} value={it.infoHash}>{it.meta.title}{it.meta.year ? ` (${it.meta.year})` : ''}</option>)}
+          {ready.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       )}
       <form className="row" onSubmit={(e) => { e.preventDefault(); run(() => api.party.share({ type: 'magnet', magnet })) }}>
@@ -177,7 +188,12 @@ function Room ({ party }) {
                 <div className="film-card">
                   <div className="thumb">{party.meta.posterPath ? <img src={img(party.meta.posterPath, 'w185')} alt="" /> : null}</div>
                   <div style={{ minWidth: 0 }}>
-                    <h3 style={{ fontSize: 18 }}>{party.meta.title} {party.meta.year && <span className="muted" style={{ fontWeight: 500 }}>({party.meta.year})</span>}</h3>
+                    <h3 style={{ fontSize: 18 }}>
+                      {party.meta.title}{' '}
+                      {party.want?.episode
+                        ? <span className="muted" style={{ fontWeight: 500 }}>{epLabel(party.want.season, party.want.episode)}</span>
+                        : party.meta.year && <span className="muted" style={{ fontWeight: 500 }}>({party.meta.year})</span>}
+                    </h3>
                     <div style={{ margin: '12px 0 8px' }}>
                       <Progress large value={tor?.progress ?? 0} ok={tor?.phase === 'done'} indeterminate={!tor || tor.phase === 'metadata'} />
                     </div>

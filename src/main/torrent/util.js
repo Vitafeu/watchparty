@@ -4,6 +4,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { parseEpisode } from '../media/release.js'
 
 /** Extensions of the files that can be "the movie". */
 export const VIDEO_EXT = /\.(mkv|mp4|avi|mov|webm|m4v|ts|wmv)$/i
@@ -91,4 +92,82 @@ export function pickMainFile (torrent) {
   for (const f of torrent.files) if (f !== file) f.deselect()
   file.select()
   return file
+}
+
+/**
+ * Season and episode of a file of a series torrent, read from its name (then from its
+ * folders, for packs organized as "Season 1/Episode 3.mkv").
+ *
+ * @param {{ name: string, path: string }} file WebTorrent file.
+ * @returns {{ season: number|null, episode: number|null }} Numbers found.
+ */
+export function episodeOf (file) {
+  const words = (s) => s.replace(/[._[\]()]+/g, ' ')
+  const own = parseEpisode(words(file.name))
+  if (own.episode) return { season: own.season, episode: own.episode }
+  const full = parseEpisode(words(file.path.split(/[\\/]/).join(' ')))
+  if (full.episode) return { season: full.season, episode: full.episode }
+  // "Season 1/Episode 3.mkv", "Season 1/E03.mkv"
+  const alone = /\b(?:episode|[eé]pisode|folge|ep|e)\s?(\d{1,3})\b/i.exec(words(file.name))
+  return { season: full.season, episode: alone ? parseInt(alone[1], 10) : null }
+}
+
+/**
+ * Chooses the files to download and selects only them.
+ *
+ * - Movie (`want` empty): the largest video, see {@link pickMainFile}.
+ * - Episode: the video of that episode (the largest video if the names say nothing).
+ * - Season pack (`want.episode` null): every video of that season.
+ *
+ * @param {{ files: object[] }} torrent Torrent with its metadata.
+ * @param {{ season: number, episode: number|null }|null} [want] Wanted episode or season of a series.
+ * @returns {{ files: object[], episodes: Array<{ season: number|null, episode: number|null, filePath: string, fileSize: number }> }|null}
+ *   Selected files and, for a series, what each one is; null if the torrent has no video.
+ */
+export function pickFiles (torrent, want = null) {
+  if (!want) {
+    const main = pickMainFile(torrent)
+    return main ? { files: [main], episodes: [] } : null
+  }
+  const videos = torrent.files.filter((f) => VIDEO_EXT.test(f.name))
+  if (!videos.length) return null
+  const tagged = videos.map((f) => ({ f, ...episodeOf(f) }))
+  const largest = (list) => list.reduce((a, b) => (b.f.length > a.f.length ? b : a))
+  let chosen
+  if (want.episode) {
+    const same = tagged.filter((x) => x.episode === want.episode && (x.season === null || x.season === want.season))
+    chosen = [largest(same.length ? same : tagged)]
+  } else {
+    const season = tagged.filter((x) => x.episode && (x.season === null || x.season === want.season))
+    chosen = season.length ? season : tagged
+  }
+  const keep = new Set(chosen.map((x) => x.f))
+  for (const f of torrent.files) if (!keep.has(f)) f.deselect()
+  for (const f of keep) f.select()
+  return {
+    files: chosen.map((x) => x.f),
+    episodes: chosen.map((x) => ({
+      season: x.season ?? want.season,
+      episode: x.episode ?? (want.episode || null),
+      filePath: x.f.path,
+      fileSize: x.f.length
+    }))
+  }
+}
+
+/**
+ * Several files followed as one (season pack): same fields as a WebTorrent file.
+ *
+ * @param {object[]} files WebTorrent files.
+ * @returns {{ readonly progress: number, readonly downloaded: number, readonly length: number, path: string, name: string }} Group.
+ */
+export function fileGroup (files) {
+  if (files.length === 1) return files[0]
+  return {
+    path: files[0].path,
+    name: files[0].name,
+    get length () { return files.reduce((n, f) => n + f.length, 0) },
+    get downloaded () { return files.reduce((n, f) => n + Math.min(f.downloaded, f.length), 0) },
+    get progress () { const l = this.length; return l ? this.downloaded / l : 0 }
+  }
 }

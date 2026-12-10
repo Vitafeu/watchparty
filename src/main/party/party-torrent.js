@@ -6,7 +6,7 @@
 import WebTorrent from "webtorrent";
 import { EventEmitter } from "node:events";
 import path from "node:path";
-import { destroyAsync, pickMainFile, targetProblem, topLevelName, torrentFiles } from "../torrent/util.js";
+import { destroyAsync, pickFiles, targetProblem, topLevelName, torrentFiles } from "../torrent/util.js";
 import { t } from "../i18n.js";
 
 /** Fixed port of the watch party torrent client. */
@@ -48,10 +48,12 @@ export class PartyTorrent extends EventEmitter {
    * Starts downloading (or checking) the movie on the public network.
    *
    * @param {string|Buffer} source Magnet link or .torrent content.
-   * @param {{ dir?: string }} [opts] Folder where the movie is (or will be).
+   * @param {{ dir?: string, want?: { season: number, episode: number|null }|null }} [opts] Folder where the
+   *   movie is (or will be), and for a series the episode to watch (only that file is downloaded).
    */
-  async start(source, { dir } = {}) {
+  async start(source, { dir, want = null } = {}) {
     if (dir) this.dir = dir;
+    this.want = want;
     this.source = source;
     this.metadata = null;
     this.info = null;
@@ -200,8 +202,11 @@ export class PartyTorrent extends EventEmitter {
       try {
         this.metadata = Buffer.from(torrent.torrentFile);
       } catch {}
-      this.file = pickMainFile(torrent);
-      if (!this.file) return this.emit("error", t("err.noVideo"));
+      // The party watches a single file: the movie, or the chosen episode
+      const picked = pickFiles(torrent, this.want ?? null);
+      if (!picked) return this.emit("error", t("err.noVideo"));
+      this.file = picked.files[0];
+      for (const f of picked.files.slice(1)) f.deselect();
       this.info = {
         infoHash: torrent.infoHash,
         name: this.file.name,
@@ -216,6 +221,7 @@ export class PartyTorrent extends EventEmitter {
         files: torrentFiles(torrent),
         filePath: this.file.path,
         fileSize: this.file.length,
+        episodes: picked.episodes.slice(0, 1),
         torrentFile: this.metadata,
       });
     });

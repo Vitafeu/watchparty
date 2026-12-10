@@ -73,3 +73,26 @@ export async function releasesForQuery ({ sources, settings, win }, query) {
   const ranked = rankReleases(run.results, { movie: null, screen: currentScreen(win), prefs: settings.get().prefs })
   return { ...ranked, errors: run.errors, noSources: run.noSources }
 }
+
+/**
+ * Finds the releases of one episode of a series, or of a whole season (packs), searching
+ * by original title and by translated title.
+ *
+ * @param {{ sources: object, settings: object, win: Electron.BrowserWindow|null }} ctx Services.
+ * @param {{ title: string, originalTitle: string }} show Series.
+ * @param {{ season: number, episode: number|null }} want Season, and episode (null for a season pack).
+ * @returns {Promise<object>} Ranked releases, plus `errors` and `noSources`.
+ */
+export async function releasesForEpisode ({ sources, settings, win }, show, want) {
+  const queries = new Set([show.originalTitle, show.title].filter(Boolean))
+  const runs = await Promise.all([...queries].map((q) => sources.search({ query: q, kind: 'tv', season: want.season, episode: want.episode })))
+  const errors = [...new Map(runs.flatMap((r) => r.errors).map((e) => [e.source, e])).values()]
+  const noSources = runs.some((r) => r.noSources)
+  const ranked = rankReleases(dedupe(runs.map((r) => r.results)), {
+    show,
+    want,
+    screen: currentScreen(win),
+    prefs: settings.get().prefs
+  })
+  return { ...ranked, errors, noSources }
+}

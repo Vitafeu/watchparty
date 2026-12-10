@@ -1,11 +1,11 @@
 /**
- * @file Library page: downloaded movies, disk usage, and the details of each movie.
+ * @file Library page: downloaded movies and series, disk usage, and the details of each one.
  */
 
 import { useEffect, useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
-import { img, fmtBytes, fmtPercent } from '../lib/format.js'
+import { img, fmtBytes, fmtPercent, epLabel } from '../lib/format.js'
 import { Poster } from '../components/Poster.jsx'
 import { ReleaseTags } from '../components/ReleaseList.jsx'
 import { Empty, Modal, Progress, Tabs } from '../components/ui.jsx'
@@ -56,6 +56,102 @@ function StorageCard ({ disk }) {
 }
 
 /**
+ * Asks whether to remove a download from the library only, or with its files.
+ *
+ * @param {object} props
+ * @param {object} props.item Library item (with `diskSize`).
+ * @param {string} [props.title] Name shown in the question (the movie title by default).
+ * @param {() => void} props.onClose Cancels.
+ * @param {() => void} props.onDone Called once removed.
+ */
+function DeleteModal ({ item, title, onClose, onDone }) {
+  const { api, t } = useStore()
+  const [run, busy] = useAction()
+  return (
+    <Modal
+      title={t('library.deleteTitle', { title: title ?? item.meta.title })}
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn btn-ghost" onClick={onClose}>{t('common.cancel')}</button>
+          <button className="btn" disabled={busy} onClick={() => run(async () => { await api.library.remove(item.infoHash, false); onDone() })}>{t('library.removeOnly')}</button>
+          <button className="btn btn-danger" disabled={busy} onClick={() => run(async () => { await api.library.remove(item.infoHash, true); onDone() }, t('library.deleted'))}>{t('library.deleteFiles')}</button>
+        </>
+      }
+    >
+      <p className="muted">{t('library.deleteHelp', { size: fmtBytes(item.diskSize) })}</p>
+    </Modal>
+  )
+}
+
+/**
+ * Episodes of a series in the library, by season, each with play and watch party
+ * buttons; downloads (an episode or a season pack) can be removed one by one.
+ *
+ * @param {object} props
+ * @param {{ meta: object, items: object[] }} props.show Series and its downloads.
+ * @param {() => void} props.onClose Closes the dialog.
+ */
+function ShowModal ({ show, onClose }) {
+  const { api, downloads, t } = useStore()
+  const { navigate } = useRouter()
+  const [run, busy] = useAction()
+  const [removing, setRemoving] = useState(null)
+
+  if (removing) return <DeleteModal item={removing} title={removing.label} onClose={() => setRemoving(null)} onDone={() => setRemoving(null)} />
+
+  // One row per episode; a download whose files are not known yet shows as one pending row
+  const rows = show.items.flatMap((it) => {
+    const label = it.want?.episode ? epLabel(it.want.season, it.want.episode) : it.want ? t('show.seasonN', { n: it.want.season }) : it.meta.title
+    const item = { ...it, label }
+    if (!it.episodes.length) return [{ key: it.infoHash, item, season: it.want?.season ?? 0, episode: it.want?.episode ?? 0, ready: false }]
+    return it.episodes.map((e) => ({ key: it.infoHash + e.season + '-' + e.episode, item, season: e.season ?? 0, episode: e.episode ?? 0, ep: e, ready: e.available }))
+  }).sort((a, b) => a.season - b.season || a.episode - b.episode)
+  const seasons = [...new Set(rows.map((r) => r.season))]
+
+  return (
+    <Modal onClose={onClose}>
+      <div className="film-card" style={{ gridTemplateColumns: '110px 1fr' }}>
+        <div className="thumb">{show.meta.posterPath && <img src={img(show.meta.posterPath)} alt="" />}</div>
+        <div>
+          <h3>{show.meta.title}</h3>
+          <div className="muted small" style={{ marginTop: 4 }}>{t('show.episodesCount', { count: rows.length })}</div>
+          <div className="row wrap" style={{ marginTop: 12 }}>
+            {show.meta.tmdbId && <button className="btn btn-ghost btn-sm" onClick={() => { onClose(); navigate('show', { id: show.meta.tmdbId, from: 'library' }) }}><IconFilm />{t('library.details')}</button>}
+          </div>
+        </div>
+      </div>
+      <div className="ep-list">
+        {seasons.map((n) => (
+          <div key={n}>
+            <div className="ep-season">{n ? t('show.seasonN', { n }) : t('show.specials')}</div>
+            {rows.filter((r) => r.season === n).map((r) => {
+              const live = downloads[r.item.infoHash]
+              const want = { season: r.season, episode: r.episode }
+              return (
+                <div key={r.key} className="ep-row">
+                  <b className="ep-code">{r.episode ? epLabel(r.season, r.episode) : r.item.label}</b>
+                  <span className="grow">
+                    {r.ready
+                      ? <span className="muted small">{fmtBytes(r.ep?.fileSize)}</span>
+                      : r.item.status === 'error' ? <span className="small" style={{ color: 'var(--alarm)' }}>{r.item.error}</span>
+                        : <Progress value={live?.progress ?? 0} />}
+                  </span>
+                  <button className="btn btn-primary btn-sm" disabled={!r.ready || busy} onClick={() => run(async () => { await api.library.play(r.item.infoHash, want); onClose() })}><IconPlay />{t('common.watch')}</button>
+                  <button className="btn btn-sm" disabled={!r.ready || busy} title={t('common.watchParty')} onClick={() => run(async () => { await api.party.create({ from: { type: 'library', infoHash: r.item.infoHash, want } }); navigate('party') })}><IconUsers /></button>
+                  <button className="btn btn-ghost btn-sm" title={t('common.folder')} onClick={() => api.library.reveal(r.item.infoHash)}><IconFolder /></button>
+                  <button className="btn btn-danger btn-sm" title={r.item.episodes.length > 1 ? t('show.deletePack', { count: r.item.episodes.length }) : t('common.delete')} onClick={() => setRemoving(r.item)}><IconTrash /></button>
+                </div>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+/**
  * Details of a library movie: play, start a watch party, show in folder, remove.
  *
  * @param {object} props
@@ -69,23 +165,7 @@ function ItemModal ({ item, onClose }) {
   const [confirm, setConfirm] = useState(false)
   const ready = item.status === 'done' && item.available
 
-  if (confirm) {
-    return (
-      <Modal
-        title={t('library.deleteTitle', { title: item.meta.title })}
-        onClose={() => setConfirm(false)}
-        actions={
-          <>
-            <button className="btn btn-ghost" onClick={() => setConfirm(false)}>{t('common.cancel')}</button>
-            <button className="btn" disabled={busy} onClick={() => run(async () => { await api.library.remove(item.infoHash, false); onClose() })}>{t('library.removeOnly')}</button>
-            <button className="btn btn-danger" disabled={busy} onClick={() => run(async () => { await api.library.remove(item.infoHash, true); onClose() }, t('library.deleted'))}>{t('library.deleteFiles')}</button>
-          </>
-        }
-      >
-        <p className="muted">{t('library.deleteHelp', { size: fmtBytes(item.diskSize) })}</p>
-      </Modal>
-    )
-  }
+  if (confirm) return <DeleteModal item={item} onClose={() => setConfirm(false)} onDone={onClose} />
 
   return (
     <Modal onClose={onClose}>
@@ -143,7 +223,27 @@ export default function Library ({ open }) {
   const items = library
     .filter((it) => filter === 'all' || (filter === 'ready' ? it.status === 'done' : it.status !== 'done'))
     .map((it) => ({ ...it, diskSize: sizes[it.infoHash] ?? 0 }))
-  const current = items.find((it) => it.infoHash === openId)
+  // Series: one poster per show, gathering every downloaded episode and season
+  const entries = []
+  const shows = new Map()
+  for (const it of items) {
+    if (it.meta.mediaType !== 'tv') {
+      entries.push({ kind: 'movie', key: it.infoHash, item: it })
+      continue
+    }
+    const key = 'show:' + (it.meta.tmdbId ?? it.meta.title)
+    let group = shows.get(key)
+    if (!group) {
+      group = { kind: 'show', key, meta: it.meta, items: [] }
+      shows.set(key, group)
+      entries.push(group)
+    }
+    group.items.push(it)
+  }
+  const current = items.find((it) => it.infoHash === openId && it.meta.mediaType !== 'tv')
+  // (an episode opened from elsewhere opens its series)
+  const openTv = items.find((it) => it.infoHash === openId && it.meta.mediaType === 'tv')
+  const currentShow = shows.get(openId) ?? (openTv ? shows.get('show:' + (openTv.meta.tmdbId ?? openTv.meta.title)) : null)
   const readyCount = library.filter((i) => i.status === 'done').length
 
   return (
@@ -164,7 +264,24 @@ export default function Library ({ open }) {
       {items.length
         ? (
           <div className="poster-grid" style={{ marginTop: 24 }}>
-            {items.map((it) => {
+            {entries.map((entry) => {
+              if (entry.kind === 'show') {
+                const count = entry.items.reduce((n, it) => n + Math.max(1, it.episodes.length), 0)
+                const pending = entry.items.filter((it) => it.status !== 'done' && it.status !== 'error')
+                const progress = pending.length ? pending.reduce((n, it) => n + (downloads[it.infoHash]?.progress ?? 0), 0) / pending.length : 0
+                const size = entry.items.reduce((n, it) => n + it.diskSize, 0)
+                return (
+                  <Poster
+                    key={entry.key}
+                    movie={{ ...entry.meta, id: entry.key, rating: null }}
+                    onClick={() => setOpenId(entry.key)}
+                    badge={<span className="pill">{t('show.episodesCount', { count })}</span>}
+                    footer={pending.length ? <Progress value={progress} /> : null}
+                    sub={pending.length ? fmtPercent(progress) : size ? fmtBytes(size) : null}
+                  />
+                )
+              }
+              const it = entry.item
               const live = downloads[it.infoHash]
               const pending = it.status !== 'done'
               return (
@@ -198,6 +315,7 @@ export default function Library ({ open }) {
           )}
 
       {current && <ItemModal item={current} onClose={() => setOpenId(null)} />}
+      {currentShow && <ShowModal show={currentShow} onClose={() => setOpenId(null)} />}
     </div>
   )
 }

@@ -12,13 +12,14 @@ import Onboarding from './pages/Onboarding.jsx'
 import Home from './pages/Home.jsx'
 import Search from './pages/Search.jsx'
 import Movie from './pages/Movie.jsx'
+import Show from './pages/Show.jsx'
 import Library from './pages/Library.jsx'
 import Downloads from './pages/Downloads.jsx'
 import Party from './pages/Party.jsx'
 import Settings from './pages/Settings.jsx'
 
 // Route name -> page component
-const PAGES = { home: Home, search: Search, movie: Movie, library: Library, downloads: Downloads, party: Party, settings: Settings }
+const PAGES = { home: Home, search: Search, movie: Movie, show: Show, library: Library, downloads: Downloads, party: Party, settings: Settings }
 
 /** Notifications stacked in a corner (they disappear by themselves). */
 function Toasts () {

@@ -28,8 +28,19 @@ export default function Home () {
     api.catalog.home().then(setRows).catch((e) => setError(e.message))
   }, [api, hasTmdb])
 
-  const openMovie = (m) => navigate('movie', { id: m.id, from: 'home' })
-  const ready = library.filter((it) => it.status === 'done' && it.available).slice(0, 20)
+  const openMovie = (m) => navigate(m.mediaType === 'tv' ? 'show' : 'movie', { id: m.id, from: 'home' })
+  // Ready to watch: one poster per movie, and one per series whatever the number of episodes
+  const seen = new Set()
+  const ready = library
+    .filter((it) => it.status === 'done' && (it.available || it.episodes?.some((e) => e.available)))
+    .filter((it) => {
+      if (it.meta.mediaType !== 'tv') return true
+      const key = it.meta.tmdbId ?? it.meta.title
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .slice(0, 20)
   const hero = rows?.[0]?.items.find((m) => m.backdropPath)
 
   return (

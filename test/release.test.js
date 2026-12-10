@@ -53,3 +53,17 @@ test('sizes and counts', () => {
   assert.equal(parseCount(' 1,234 '), 1234)
   assert.ok(Number.isNaN(parseCount('12 GB')))
 })
+
+test('series: episodes, ranges and season packs', () => {
+  const r = (n) => {
+    const p = parseRelease(n)
+    return [p.title, p.season, p.seasonEnd, p.episode, p.episodeEnd, p.pack]
+  }
+  assert.deepEqual(r('The.Last.of.Us.S01E03.1080p.WEB.h264-GRP'), ['The Last of Us', 1, null, 3, null, false])
+  assert.deepEqual(r('Severance.S02E01E02.2160p'), ['Severance', 2, null, 1, 2, false])
+  assert.deepEqual(r('Lupin 1x05 FRENCH 720p'), ['Lupin', 1, null, 5, null, false])
+  assert.deepEqual(r('Dark.S02.MULTi.1080p.WEB-DL.x265'), ['Dark', 2, null, null, null, true])
+  assert.deepEqual(r('Breaking Bad Saison 3 FRENCH 720p'), ['Breaking Bad', 3, null, null, null, true])
+  assert.deepEqual(r('Friends.S01-S10.COMPLETE.1080p'), ['Friends', 1, 10, null, null, true])
+  assert.deepEqual(r('Dune.Part.Two.2024.1080p.BluRay').slice(1), [null, null, null, null, false])
+})

@@ -7,7 +7,8 @@
 
 import { ipcMain, dialog, shell, app } from 'electron'
 import fs from 'node:fs/promises'
-import { releasesForMovie, releasesForQuery, currentScreen } from './catalog.js'
+import { releasesForMovie, releasesForQuery, releasesForEpisode, currentScreen } from './catalog.js'
+import { cleanWant } from './services/library.js'
 import { targetResolution } from './media/rank.js'
 import { parseRelease } from './media/release.js'
 import { openVisible } from './services/http.js'
@@ -54,7 +55,8 @@ function movieArg (m = {}) {
     overview: str(m.overview, 2000),
     posterPath: typeof m.posterPath === 'string' ? m.posterPath.slice(0, 100) : null,
     backdropPath: typeof m.backdropPath === 'string' ? m.backdropPath.slice(0, 100) : null,
-    rating: typeof m.rating === 'number' ? m.rating : null
+    rating: typeof m.rating === 'number' ? m.rating : null,
+    mediaType: m.mediaType === 'tv' ? 'tv' : 'movie'
   }
 }
 
@@ -182,14 +184,25 @@ export function registerIpc (ctx) {
     if (!Number.isInteger(n) || n <= 0) throw new Error(t('err.invalidId'))
     return tmdb.movie(n)
   })
+  handle('catalog:show', (id) => {
+    const n = Number(id)
+    if (!Number.isInteger(n) || n <= 0) throw new Error(t('err.invalidId'))
+    return tmdb.show(n)
+  })
+  handle('catalog:season', (id, season) => tmdb.season(Number(id), Number(season)))
   handle('catalog:testKey', (key) => tmdb.test(str(key, 400).trim()))
 
   // --- Releases ---
   handle('releases:forMovie', (movie) => releasesForMovie(ctx, movieArg(movie)))
   handle('releases:search', (q) => releasesForQuery(ctx, str(q, 200)))
+  handle('releases:forEpisode', (show, want) => {
+    const w = cleanWant(want)
+    if (!w) throw new Error(t('err.invalidId'))
+    return releasesForEpisode(ctx, movieArg(show), w)
+  })
 
   // --- Downloads ---
-  handle('downloads:start', async (resultId, movie) => {
+  handle('downloads:start', async (resultId, movie, want) => {
     const r = sources.get(str(resultId, 64))
     if (!r) throw new Error(t('err.resultExpired'))
     const src = await sources.resolve(str(resultId, 64))
@@ -198,7 +211,9 @@ export function registerIpc (ctx) {
     const meta = movie ? movieArg(movie) : { title: parsed.title || r.name, year: parsed.year }
     return downloads.start(src, {
       meta,
-      release: { name: r.name, sourceName: r.sources?.join(', '), size: r.size, seeders: r.seeders }
+      release: { name: r.name, sourceName: r.sources?.join(', '), size: r.size, seeders: r.seeders },
+      // Series: only the wanted episode, or the files of the wanted season
+      want: meta.mediaType === 'tv' ? cleanWant(want) : null
     })
   })
   handle('downloads:pause', (ih) => downloads.pause(hash(ih)))
@@ -208,13 +223,16 @@ export function registerIpc (ctx) {
 
   // --- Library ---
   handle('library:list', () => library.list())
-  handle('library:play', async (ih) => {
+  handle('library:play', async (ih, episode) => {
     hash(ih)
     if (party.active && party.infoHash !== ih) throw new Error(t('err.inPartyOtherMovie'))
     if (party.active) return party.watch()
-    const p = library.videoPath(ih)
+    const ep = cleanWant(episode)
+    const p = library.videoPath(ih, ep?.episode ? ep : null)
     if (!p) throw new Error(t('err.fileMissing'))
-    await player.open(p, { title: library.get(ih)?.meta?.title })
+    const name = library.get(ih)?.meta?.title
+    const pad = (n) => String(n).padStart(2, '0')
+    await player.open(p, { title: ep?.episode ? `${name} S${pad(ep.season)}E${pad(ep.episode)}` : name })
     library.markPlayed(ih)
   })
   handle('library:reveal', (ih) => {
@@ -235,8 +253,8 @@ export function registerIpc (ctx) {
    */
   const partyFrom = (from) => {
     if (!from) return null
-    if (from.type === 'result') return { type: 'result', resultId: str(from.resultId, 64), movie: from.movie ? movieArg(from.movie) : null }
-    if (from.type === 'library') return { type: 'library', infoHash: hash(from.infoHash) }
+    if (from.type === 'result') return { type: 'result', resultId: str(from.resultId, 64), movie: from.movie ? movieArg(from.movie) : null, want: cleanWant(from.want) }
+    if (from.type === 'library') return { type: 'library', infoHash: hash(from.infoHash), want: cleanWant(from.want) }
     if (from.type === 'magnet') return { type: 'magnet', magnet: str(from.magnet, 8000) }
     throw new Error(t('err.invalidSource'))
   }

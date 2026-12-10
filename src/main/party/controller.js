@@ -11,7 +11,7 @@ import { Room } from './room.js'
 import { normalizeCode, formatCode } from './code.js'
 import { SyncManager } from './sync.js'
 import { PartyTorrent, TORRENT_PORT } from './party-torrent.js'
-import { cleanMeta } from '../services/library.js'
+import { cleanMeta, cleanWant } from '../services/library.js'
 import { infoHashFromMagnet, sanitizeMagnet } from '../sources/magnet.js'
 import { parseRelease } from '../media/release.js'
 import { t } from '../i18n.js'
@@ -159,6 +159,7 @@ export class PartyController extends EventEmitter {
       options: { ...this.options },
       torrent: this.lastTorrent,
       meta: this.currentSource?.meta ?? null,
+      want: this.currentSource?.want ?? null,
       watching: this.myWatching,
       canControl: !!room?.host || !!this.options.guestControl,
       chat: this.chat,
@@ -331,7 +332,7 @@ export class PartyController extends EventEmitter {
    *
    * @param {object} info File details from the party torrent.
    */
-  async #onReadyInfo ({ infoHash, dir, rootName, files, filePath, fileSize, torrentFile }) {
+  async #onReadyInfo ({ infoHash, dir, rootName, files, filePath, fileSize, episodes, torrentFile }) {
     const prev = this.library.get(infoHash)
     const src = this.currentSource
     await this.library.upsert(infoHash, {
@@ -339,6 +340,8 @@ export class PartyController extends EventEmitter {
       dir,
       rootName,
       files,
+      episodes,
+      want: src?.want ?? prev?.want ?? null,
       filePath,
       fileSize,
       meta: src?.meta ? src.meta : prev?.meta ?? { title: rootName },
@@ -464,7 +467,8 @@ export class PartyController extends EventEmitter {
       magnet,
       file: msg.file,
       meta,
-      release: msg.release && typeof msg.release.name === 'string' ? { name: msg.release.name.slice(0, 300) } : null
+      release: msg.release && typeof msg.release.name === 'string' ? { name: msg.release.name.slice(0, 300) } : null,
+      want: meta?.mediaType === 'tv' ? cleanWant(msg.want) : null
     }
     this.currentSource = clean
     this.readyPath = null
@@ -483,7 +487,7 @@ export class PartyController extends EventEmitter {
 
     try {
       const source = clean.magnet ?? Buffer.from(clean.file, 'base64')
-      await this.torrents.start(source, { dir })
+      await this.torrents.start(source, { dir, want: clean.want })
     } catch (e) {
       this.currentSource = null
       this.myState = { ih: null, phase: 'idle', progress: 0 }
@@ -571,7 +575,8 @@ export class PartyController extends EventEmitter {
         magnet: src.magnet,
         file: src.torrent ? src.torrent.toString('base64') : undefined,
         meta: from.movie ?? { title: parseRelease(r.name).title || r.name, year: parseRelease(r.name).year },
-        release: { name: r.name }
+        release: { name: r.name },
+        want: from.want ?? null
       })
     }
     if (from?.type === 'library') {
@@ -579,6 +584,13 @@ export class PartyController extends EventEmitter {
       if (!item) throw new Error(t('err.notInLibrary'))
       const torrent = await this.library.torrentFile(item.infoHash)
       if (!torrent && !item.magnet) throw new Error(t('err.noSavedSource'))
+      // Series: the party plays one episode, so a season pack needs the episode to watch
+      let want = null
+      if (item.meta?.mediaType === 'tv') {
+        const eps = item.episodes ?? []
+        want = from.want?.episode ? from.want : eps.length === 1 ? { season: eps[0].season, episode: eps[0].episode } : null
+        if (!want?.episode && eps.length > 1) throw new Error(t('err.chooseEpisode'))
+      }
       return this.#share({
         t: 'torrent',
         ih: item.infoHash,
@@ -586,7 +598,8 @@ export class PartyController extends EventEmitter {
         file: torrent ? torrent.toString('base64') : undefined,
         magnet: torrent ? undefined : item.magnet,
         meta: item.meta,
-        release: item.release ? { name: item.release.name } : null
+        release: item.release ? { name: item.release.name } : null,
+        want
       })
     }
     if (from?.type === 'magnet') {
@@ -631,7 +644,10 @@ export class PartyController extends EventEmitter {
   async watch () {
     if (!this.readyPath) return
     if (!this.summary.allDone) throw new Error(t('err.notAllDone'))
-    await this.player.open(this.readyPath, { title: this.currentSource?.meta?.title })
+    const w = this.currentSource?.want
+    const pad = (n) => String(n).padStart(2, '0')
+    const title = this.currentSource?.meta?.title
+    await this.player.open(this.readyPath, { title: w?.episode ? `${title} S${pad(w.season)}E${pad(w.episode)}` : title })
     this.#setWatching(true)
     if (this.room?.host && this.options.autoLaunch) this.room.broadcast({ t: 'launch' })
   }

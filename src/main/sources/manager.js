@@ -97,7 +97,7 @@ export class SourceManager {
       this.settings.updateSource(s.id, { indexerCount: indexers.length })
       if (!indexers.length) return { count: 0, sample: [], indexers: 0 }
     }
-    const { results } = await this.#searchOne(s, { query: 'matrix' })
+    const { results } = await this.#searchOne(s, { query: 'matrix', text: 'matrix', kind: 'movie' })
     return { count: results.length, sample: results.slice(0, 3).map((r) => r.name) }
   }
 
@@ -153,26 +153,34 @@ export class SourceManager {
    * Searches one source.
    *
    * @param {object} s Saved source.
-   * @param {{ query: string, imdbId?: string|null }} search Text, and IMDb id when known.
+   * @param {{ query: string, text: string, imdbId?: string|null, kind: 'movie'|'tv', season?: number|null, episode?: number|null }} search
+   *   Title, full search text (title with `S01E02` for a series), IMDb id when known, and for a series the season and episode.
    * @returns {Promise<{ results: object[], strategy?: string }>} Raw results, with URLs.
    */
-  async #searchOne (s, { query, imdbId }) {
+  async #searchOne (s, { query, text, imdbId, kind, season, episode }) {
     if (s.type === 'prowlarr') {
-      return { results: await this.#prowlarr(s.url, s.apiKey).search(query) }
+      return { results: await this.#prowlarr(s.url, s.apiKey).search(text, kind) }
     }
     if (s.type === 'torznab') {
       const run = async (params) => {
-        const { html } = await fetchText(torznab.searchUrl(s.url, s.apiKey, params), { timeout: 25000 })
+        const { html } = await fetchText(torznab.searchUrl(s.url, s.apiKey, { kind, ...params }), { timeout: 25000 })
         return torznab.parseResults(html)
+      }
+      if (kind === 'tv') {
+        // TV search with season and episode, then plain text if the indexer ignores them
+        let results = await run({ query, season, episode }).catch(() => [])
+        if (!results.length) results = await run({ query: text })
+        return { results }
       }
       let results = imdbId ? await run({ imdbId }).catch(() => []) : []
       if (!results.length) results = await run({ query })
       return { results }
     }
-    const url = fillTemplate(s.searchUrl, query)
+    // HTML site: the full text, e.g. "Title S01E02"
+    const url = fillTemplate(s.searchUrl, text)
     const page = await fetchPage(url, { render: s.render })
-    const out = scrapeResults(page.html, page.finalUrl || url, { query })
-    if (out.strategy === 'links') return { results: await this.#expandDetails(s, out.results.slice(0, 6), query), strategy: 'links' }
+    const out = scrapeResults(page.html, page.finalUrl || url, { query: text })
+    if (out.strategy === 'links') return { results: await this.#expandDetails(s, out.results.slice(0, 6), text), strategy: 'links' }
     return out
   }
 
@@ -219,18 +227,23 @@ export class SourceManager {
   /**
    * Searches every enabled source, merges duplicates and keeps the full results in memory.
    *
-   * @param {{ query: string, imdbId?: string|null }} search Text, and IMDb id when known.
+   * @param {{ query: string, imdbId?: string|null, kind?: 'movie'|'tv', season?: number|null, episode?: number|null }} search
+   *   Text, IMDb id when known; for a series, the season and the episode (none for a season pack).
    * @returns {Promise<{ results: object[], errors: Array<{ source: string, message: string }>, noSources?: boolean }>}
    *   Results without any URL (opaque `id`), and one error per failing source.
    */
-  async search ({ query, imdbId }) {
+  async search ({ query, imdbId, kind = 'movie', season = null, episode = null }) {
     const q = String(query ?? '').trim().slice(0, 200)
     if (!q) return { results: [], errors: [] }
     const sources = this.settings.get().sources.filter((s) => s.enabled)
     if (!sources.length) return { results: [], errors: [], noSources: true }
 
+    // Series: "Title S01E02" for an episode, "Title S01" for a season pack
+    const pad = (n) => String(n).padStart(2, '0')
+    const text = kind === 'tv' && season ? `${q} S${pad(season)}${episode ? 'E' + pad(episode) : ''}` : q
+    const search = { query: q, text, imdbId, kind, season, episode }
     const settled = await Promise.allSettled(
-      sources.map((s) => withTimeout(this.#searchOne(s, { query: q, imdbId }), s.render ? 60000 : 30000, s.name))
+      sources.map((s) => withTimeout(this.#searchOne(s, search), s.render ? 60000 : 30000, s.name))
     )
 
     const errors = []

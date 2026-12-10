@@ -12,7 +12,7 @@ import path from 'node:path'
 import { newCode, normalizeCode, isHostKey, formatCode, CODE_LEN } from '../src/main/party/code.js'
 import { sanitizeMagnet } from '../src/main/sources/magnet.js'
 import { isPrivateIp, isLocalName } from '../src/main/services/netguard.js'
-import { targetProblem, topLevelName, pickMainFile } from '../src/main/torrent/util.js'
+import { targetProblem, topLevelName, pickMainFile, pickFiles, episodeOf } from '../src/main/torrent/util.js'
 
 /** @returns {Buffer} Random 32-byte public key. */
 const key = () => crypto.randomBytes(32)
@@ -95,4 +95,14 @@ test('torrent: the movie is always a video', () => {
   assert.equal(pickMainFile(t).name, 'film.mkv')
   assert.equal(t.files[0].selected, false)
   assert.equal(pickMainFile(fakeTorrent(['Pack/setup.exe'])), null)
+})
+
+test('series: only the wanted episode, or every episode of the season, is downloaded', () => {
+  const t = fakeTorrent(['Dark.S02/Dark.S02E01.mkv', 'Dark.S02/Dark.S02E02.mkv', 'Dark.S02/Sample/sample.mkv', 'Dark.S02/info.nfo'])
+  const one = pickFiles(t, { season: 2, episode: 2 })
+  assert.deepEqual(one.episodes.map((e) => [e.season, e.episode]), [[2, 2]])
+  assert.deepEqual(t.files.map((f) => f.selected), [false, true, false, false])
+  const all = pickFiles(fakeTorrent(['Dark.S02/Dark.S02E01.mkv', 'Dark.S02/Dark.S02E02.mkv', 'Dark.S02/Sample/sample.mkv']), { season: 2, episode: null })
+  assert.deepEqual(all.episodes.map((e) => e.episode), [1, 2])
+  assert.equal(episodeOf({ path: 'Show/Season 1/Episode 3.mkv', name: 'Episode 3.mkv' }).episode, 3)
 })

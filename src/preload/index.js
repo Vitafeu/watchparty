@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('api', {
   /** TMDB catalog. */
   catalog: {
     home: () => call('catalog:home'),
+    show: (id) => call('catalog:show', id),
+    season: (id, season) => call('catalog:season', id, season),
     search: (q) => call('catalog:search', q),
     movie: (id) => call('catalog:movie', id),
     testKey: (key) => call('catalog:testKey', key)
@@ -55,11 +57,12 @@ contextBridge.exposeInMainWorld('api', {
   /** Release search; results only carry opaque ids, never URLs. */
   releases: {
     forMovie: (movie) => call('releases:forMovie', movie),
+    forEpisode: (show, want) => call('releases:forEpisode', show, want),
     search: (q) => call('releases:search', q)
   },
   /** Solo downloads, by info hash. */
   downloads: {
-    start: (resultId, movie) => call('downloads:start', resultId, movie),
+    start: (resultId, movie, want) => call('downloads:start', resultId, movie, want),
     pause: (ih) => call('downloads:pause', ih),
     resume: (ih) => call('downloads:resume', ih),
     remove: (ih, deleteFiles) => call('downloads:remove', ih, deleteFiles),
@@ -68,7 +71,7 @@ contextBridge.exposeInMainWorld('api', {
   /** Downloaded movies. */
   library: {
     list: () => call('library:list'),
-    play: (ih) => call('library:play', ih),
+    play: (ih, episode) => call('library:play', ih, episode),
     reveal: (ih) => call('library:reveal', ih),
     remove: (ih, deleteFiles) => call('library:remove', ih, deleteFiles),
     openFolder: () => call('library:openFolder'),
