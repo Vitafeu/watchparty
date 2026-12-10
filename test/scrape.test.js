@@ -1,3 +1,7 @@
+/**
+ * @file Tests of the generic scraping, site detection, Torznab and Prowlarr parsing.
+ */
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { scrapeResults, scrapeHome, scrapeDetail, parseOpenSearch } from '../src/main/sources/html/scrape.js'
@@ -23,7 +27,7 @@ const tablePage = `
 <tr><td><a href="/torrent/44/tears">Tears.of.Steel.2012.1080p.WEB-DL</a></td><td>1.1 Go</td><td>8</td><td>2</td></tr>
 </table>`
 
-test('stratégie magnet + colonnes SE/LE', () => {
+test('magnet strategy + SE/LE columns', () => {
   const { results, strategy } = scrapeResults(magnetPage, 'https://ex.test/search?q=x')
   assert.equal(strategy, 'magnet')
   assert.equal(results.length, 2)
@@ -34,7 +38,7 @@ test('stratégie magnet + colonnes SE/LE', () => {
   assert.equal(results[0].detailUrl, 'https://ex.test/t/1')
 })
 
-test('stratégie tableau : magnet sur la page de détail', () => {
+test('table strategy: magnet on the detail page', () => {
   const { results, strategy } = scrapeResults(tablePage, 'https://ex.test/recherche/x')
   assert.equal(strategy, 'table')
   assert.equal(results.length, 3)
@@ -44,12 +48,12 @@ test('stratégie tableau : magnet sur la page de détail', () => {
   assert.equal(results[1].leechers, 0)
 })
 
-test('page de détail', () => {
+test('detail page', () => {
   const d = scrapeDetail(`<a href="magnet:?xt=urn:btih:${H}">Magnet</a>`, 'https://ex.test/')
   assert.equal(infoHashFromMagnet(d.magnet), H)
 })
 
-test('accueil : formulaire et OpenSearch', () => {
+test('home page: form and OpenSearch', () => {
   const home = scrapeHome(`<title>Ex</title><link rel="search" type="application/opensearchdescription+xml" href="/os.xml">
     <form action="/search" method="get"><input name="q"><input type="hidden" name="cat" value="all"></form>`, 'https://ex.test/')
   assert.equal(home.openSearch, 'https://ex.test/os.xml')
@@ -57,7 +61,7 @@ test('accueil : formulaire et OpenSearch', () => {
   assert.equal(parseOpenSearch('<OpenSearchDescription><Url type="text/html" template="https://ex.test/s/{searchTerms}/{startPage?}"/></OpenSearchDescription>'), 'https://ex.test/s/{q}/')
 })
 
-test('détection complète sur un faux site', async () => {
+test('full detection on a fake site', async () => {
   const pages = {
     'https://ex.test/': '<html><head><title>Ex Torrents</title></head><body>' + 'x'.repeat(300) + '<form action="/recherche" method="get"><input type="text" name="query"></form></body></html>',
     'https://ex.test/recherche?query=matrix': tablePage
@@ -91,7 +95,7 @@ test('Torznab', () => {
   assert.equal(r[1].size, 500)
 })
 
-test('site "à fiches" : liens de films puis torrents sur la fiche', async () => {
+test('site with detail pages: movie links, then torrents on the page', async () => {
   const pages = {
     'https://fiches.test/': '<html><head><title>Fiches</title></head><body>' + 'x'.repeat(300) + '<form action="/browse" method="get"><input type="search" name="keyword"></form></body></html>',
     'https://fiches.test/browse?keyword=matrix': `<nav><a href="/genre/action">Action</a></nav>
@@ -110,7 +114,7 @@ test('site "à fiches" : liens de films puis torrents sur la fiche', async () =>
   assert.equal(res.searchUrl, 'https://fiches.test/browse?keyword={q}')
 })
 
-test('vérification anti-robot : échec expliqué', async () => {
+test('anti-bot check: failure explained', async () => {
   const res = await detectSource('protege.test', {
     fetchPage: async () => { throw Object.assign(new Error('Le site affiche une vérification anti-robot'), { code: 'CHALLENGE' }) }
   })
@@ -119,7 +123,7 @@ test('vérification anti-robot : échec expliqué', async () => {
   assert.ok(res.tried.length >= 2)
 })
 
-test('Prowlarr : config.xml et résultats', async () => {
+test('Prowlarr: config.xml and results', async () => {
   const { parseConfigXml, mapResults, normalizeBase } = await import('../src/main/sources/prowlarr.js')
   const cfg = parseConfigXml('<Config><Port>9797</Port><UrlBase>prowlarr</UrlBase><ApiKey>0123456789abcdef0123456789abcdef</ApiKey></Config>')
   assert.deepEqual(cfg, { apiKey: '0123456789abcdef0123456789abcdef', url: 'http://localhost:9797/prowlarr' })

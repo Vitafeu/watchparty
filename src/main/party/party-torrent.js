@@ -1,15 +1,32 @@
+/**
+ * @file Torrent of the watch party: a dedicated client on a fixed port (so that members
+ * can add each other as peers), cut off from the network once everyone has finished.
+ */
+
 import WebTorrent from "webtorrent";
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import { destroyAsync, pickMainFile, targetProblem, topLevelName, torrentFiles } from "../torrent/util.js";
 import { t } from "../i18n.js";
 
+/** Fixed port of the watch party torrent client. */
 export const TORRENT_PORT = 42424;
 
-// Torrent de la watchparty : un client dédié (port fixe pour que les membres
-// s'ajoutent comme pairs), coupé du réseau quand tout le monde a fini.
+/**
+ * The shared torrent of a room.
+ *
+ * @fires PartyTorrent#update Progress (`phase`, `progress`, `speed`, `peers`, `path`...), twice per second.
+ * @fires PartyTorrent#ready-info File details once the movie file is chosen, for the library.
+ * @fires PartyTorrent#net `'idle'`, `'online'`, `'room'` or `'offline'` when the network state changes.
+ * @fires PartyTorrent#rejected With the info hash, when the torrent is refused before any write.
+ * @fires PartyTorrent#error With a message.
+ */
 export class PartyTorrent extends EventEmitter {
-  // ownedRoot(infoHash, dir) : nom déjà enregistré dans la librairie pour ce torrent
+  /**
+   * @param {string} downloadDir Movies folder.
+   * @param {{ ownedRoot?: (infoHash: string, dir: string) => string|null }} [opts] Returns the name
+   *   already recorded in the library for a torrent (allows resuming into existing files).
+   */
   constructor(downloadDir, { ownedRoot = () => null } = {}) {
     super();
     this.dir = downloadDir;
@@ -18,17 +35,21 @@ export class PartyTorrent extends EventEmitter {
     this.clientMode = null; // "public" | "room"
     this.netState = "idle"; // idle | online | room | offline
     this.torrent = null;
-    this.source = null; // source d'origine (magnet ou .torrent)
-    this.metadata = null; // contenu du .torrent, pour rouvrir sans réseau public
-    this.info = null; // { infoHash, name, length, path } une fois le fichier choisi
+    this.source = null; // original source (magnet link or .torrent)
+    this.metadata = null; // .torrent content, to reopen without the public network
+    this.info = null; // { infoHash, name, length, path } once the file is chosen
     this.file = null;
     this.timer = null;
     this.gen = 0;
-    this.peerAddrs = new Map(); // id du membre de la room -> "ip:port"
+    this.peerAddrs = new Map(); // room member id -> "ip:port"
   }
 
-  // source : lien magnet (string) ou contenu d'un .torrent (Buffer)
-  // dir : dossier où se trouve (ou ira) le film
+  /**
+   * Starts downloading (or checking) the movie on the public network.
+   *
+   * @param {string|Buffer} source Magnet link or .torrent content.
+   * @param {{ dir?: string }} [opts] Folder where the movie is (or will be).
+   */
   async start(source, { dir } = {}) {
     if (dir) this.dir = dir;
     this.source = source;
@@ -37,22 +58,25 @@ export class PartyTorrent extends EventEmitter {
     await this.#open(source, "public", false);
   }
 
-  // Rouvre le torrent déjà téléchargé en mode privé (membres de la room uniquement),
-  // pour servir quelqu'un qui arrive après coup.
+  /**
+   * Reopens the downloaded torrent in private mode (room members only), to serve
+   * someone who arrives later.
+   */
   async reopenForSeeding() {
     if (!this.info) return;
     await this.#open(this.metadata ?? this.source, "room", true);
   }
 
-  // Coupe tout le réseau torrent (DHT, trackers, pairs, port d'écoute). Les fichiers restent.
+  /** Cuts the whole torrent network (DHT, trackers, peers, listening port). The files stay. */
   async closeNetwork() {
     this.gen++;
     await this.#teardown();
     await this.#destroyClient();
     this.#setNet("offline");
-    console.log("[torrent] réseau torrent coupé");
+    console.log("[torrent] torrent network closed");
   }
 
+  /** Stops everything and forgets the current movie. */
   async stop() {
     this.gen++;
     await this.#teardown();
@@ -63,11 +87,22 @@ export class PartyTorrent extends EventEmitter {
     this.#setNet("idle");
   }
 
+  /**
+   * Adds a room member as a torrent peer.
+   *
+   * @param {string} id Member id.
+   * @param {string} addr "ip:port" (IPv6 in brackets).
+   */
   addPeer(id, addr) {
     this.peerAddrs.set(id, addr);
     if (this.torrent?.infoHash) this.#tryAdd(this.torrent, addr);
   }
 
+  /**
+   * Removes a member who left the room.
+   *
+   * @param {string} id Member id.
+   */
   removePeer(id) {
     const addr = this.peerAddrs.get(id);
     if (!addr) return;
@@ -77,24 +112,34 @@ export class PartyTorrent extends EventEmitter {
     } catch {}
   }
 
+  /** Forgets every member address. */
   clearPeers() {
     this.peerAddrs.clear();
   }
 
+  /**
+   * @param {'idle'|'online'|'room'|'offline'} state New network state; emits `net` if it changed.
+   */
   #setNet(state) {
     if (state === this.netState) return;
     this.netState = state;
     this.emit("net", state);
   }
 
+  /**
+   * Returns a client in the right mode, replacing the current one if needed.
+   *
+   * @param {'public'|'room'} mode `room` = no DHT, trackers or local discovery: members only.
+   * @returns {Promise<WebTorrent>} Client.
+   */
   async #ensureClient(mode) {
     if (this.client && this.clientMode === mode) return this.client;
     await this.#destroyClient();
 
-    // pas de web seeds : leurs adresses viennent du torrent, donc du host
+    // No web seeds: their addresses come from the torrent, hence from the host
     const opts = { torrentPort: TORRENT_PORT, webSeeds: false };
     if (mode === "room") {
-      // aucun contact avec le réseau public : seulement les membres ajoutés à la main
+      // No contact with the public network: only the members added by hand
       Object.assign(opts, {
         dht: false,
         tracker: false,
@@ -108,6 +153,7 @@ export class PartyTorrent extends EventEmitter {
     return client;
   }
 
+  /** Destroys the current client. */
   async #destroyClient() {
     const c = this.client;
     this.client = null;
@@ -115,6 +161,13 @@ export class PartyTorrent extends EventEmitter {
     if (c) await destroyAsync(c);
   }
 
+  /**
+   * Opens the torrent in a client of the given mode.
+   *
+   * @param {string|Buffer} source Magnet link or .torrent content.
+   * @param {'public'|'room'} mode Network mode.
+   * @param {boolean} seedOnly True when the file is already complete (no progress tracking).
+   */
   async #open(source, mode, seedOnly) {
     const gen = ++this.gen;
     await this.#teardown();
@@ -126,10 +179,10 @@ export class PartyTorrent extends EventEmitter {
     this.torrent = torrent;
     this.file = null;
     this.#setNet(mode === "public" ? "online" : "room");
-    console.log(`[torrent] réseau: ${this.netState}`);
+    console.log(`[torrent] network: ${this.netState}`);
 
     torrent.on("error", (e) => this.emit("error", e.message));
-    // avant toute écriture : pas d'écrasement de fichiers existants, pas de nom caché, une vidéo
+    // Before any write: no overwriting of existing files, no hidden name, a video
     const dir = this.dir;
     torrent.once("metadata", () => {
       if (this.torrent !== torrent) return;
@@ -140,7 +193,7 @@ export class PartyTorrent extends EventEmitter {
       this.emit("rejected", torrent.infoHash);
     });
     torrent.on("wire", (wire, addr) =>
-      console.log("[torrent] pair connecté:", addr),
+      console.log("[torrent] peer connected:", addr),
     );
     torrent.on("ready", () => {
       if (this.torrent !== torrent) return;
@@ -155,7 +208,7 @@ export class PartyTorrent extends EventEmitter {
         length: this.file.length,
         path: path.join(this.dir, this.file.path),
       };
-      console.log("[torrent] fichier choisi:", this.info.path);
+      console.log("[torrent] chosen file:", this.info.path);
       this.emit("ready-info", {
         infoHash: torrent.infoHash,
         dir: this.dir,
@@ -167,12 +220,12 @@ export class PartyTorrent extends EventEmitter {
       });
     });
 
-    // les membres de la room deviennent des pairs dès que l'infohash est connu
+    // Room members become peers as soon as the info hash is known
     if (torrent.infoHash) this.#addKnownPeers(torrent);
     else torrent.once("infoHash", () => this.#addKnownPeers(torrent));
 
     if (seedOnly && this.info) {
-      // on a déjà tout le fichier : pas de suivi de progression, juste du seed
+      // The whole file is already here: no progress tracking, just seeding
       const i = this.info;
       this.emit("update", {
         phase: "done",
@@ -192,19 +245,27 @@ export class PartyTorrent extends EventEmitter {
     }
   }
 
+  /**
+   * @param {object} torrent WebTorrent torrent to add every known member to.
+   */
   #addKnownPeers(torrent) {
     for (const addr of this.peerAddrs.values()) this.#tryAdd(torrent, addr);
   }
 
+  /**
+   * @param {object} torrent WebTorrent torrent.
+   * @param {string} addr "ip:port" of a member.
+   */
   #tryAdd(torrent, addr) {
     try {
       torrent.addPeer(addr);
       console.log("[torrent] addPeer", addr);
     } catch (e) {
-      console.log("[torrent] addPeer échec", addr, e.message);
+      console.log("[torrent] addPeer failed", addr, e.message);
     }
   }
 
+  /** Emits the progress of the current torrent. */
   #tick() {
     const t = this.torrent;
     if (!t) return;
@@ -235,12 +296,13 @@ export class PartyTorrent extends EventEmitter {
     });
 
     if (done) {
-      // on arrête les mises à jour (le seed continue tant que le réseau n'est pas coupé)
+      // Stop the updates (seeding goes on until the network is closed)
       clearInterval(this.timer);
       this.timer = null;
     }
   }
 
+  /** Closes the current torrent (the client stays). */
   async #teardown() {
     clearInterval(this.timer);
     this.timer = null;

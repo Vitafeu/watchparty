@@ -1,4 +1,4 @@
-// Deutsch
+/** @file German dictionary. */
 export default {
   'common.add': 'Hinzufügen',
   'common.back': 'Zurück',

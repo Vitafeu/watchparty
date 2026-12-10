@@ -1,8 +1,12 @@
+/**
+ * @file Tests of release name parsing.
+ */
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseRelease, parseSize, parseCount } from '../src/main/media/release.js'
 
-test('nom de release classique', () => {
+test('typical release name', () => {
   const r = parseRelease('Dune.Part.Two.2024.MULTi.TRUEFRENCH.1080p.BluRay.x265.10bit.HDR.DTS-HD.MA.7.1-GROUP')
   assert.equal(r.title, 'Dune Part Two')
   assert.equal(r.year, 2024)
@@ -14,7 +18,7 @@ test('nom de release classique', () => {
   assert.equal(r.group, 'GROUP')
 })
 
-test('4K WEB-DL anglais, Dolby Vision', () => {
+test('English 4K WEB-DL, Dolby Vision', () => {
   const r = parseRelease('Oppenheimer 2023 2160p WEB-DL DV HDR10 DDP5.1 Atmos H.265')
   assert.equal(r.resolution, 2160)
   assert.equal(r.source, 'webdl')
@@ -24,24 +28,24 @@ test('4K WEB-DL anglais, Dolby Vision', () => {
   assert.equal(r.audio, 'Atmos')
 })
 
-test('VOSTFR ne compte pas comme doublage français', () => {
+test('VOSTFR does not count as a French dub', () => {
   const r = parseRelease('Parasite.2019.VOSTFR.720p.WEBRip.x264')
   assert.deepEqual(r.languages, ['vostfr'])
   assert.equal(r.source, 'webrip')
 })
 
-test('CAM détecté', () => {
+test('CAM detected', () => {
   assert.equal(parseRelease('Some Movie 2025 HDCAM x264').source, 'cam')
   assert.equal(parseRelease('Some.Movie.2025.TS.XviD').source, 'cam')
 })
 
-test('titre numérique et préfixe de site', () => {
+test('numeric title and site prefix', () => {
   const r = parseRelease('[www.site.org] - 2012.2009.1080p.BluRay.x264')
   assert.equal(r.title, '2012')
   assert.equal(r.year, 2009)
 })
 
-test('tailles et nombres', () => {
+test('sizes and counts', () => {
   assert.equal(parseSize('1.5 GB'), Math.round(1.5 * 1024 ** 3))
   assert.equal(parseSize('700 MiB'), 700 * 1024 ** 2)
   assert.equal(parseSize('2,3 Go'), Math.round(2.3 * 1024 ** 3))

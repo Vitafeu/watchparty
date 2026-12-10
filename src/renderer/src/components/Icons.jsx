@@ -1,5 +1,11 @@
-// Icônes SVG (trait), inspirées du jeu Lucide
+/**
+ * @file Line SVG icons, inspired by the Lucide set. Each icon accepts the usual SVG props.
+ */
 const base = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', viewBox: '0 0 24 24', 'aria-hidden': true }
+/**
+ * @param {import('react').ReactNode} paths SVG content.
+ * @returns {(props: object) => import('react').JSX.Element} Icon component.
+ */
 const I = (paths) => (props) => <svg {...base} {...props}>{paths}</svg>
 
 export const IconHome = I(<><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M10 21v-6h4v6" /></>)

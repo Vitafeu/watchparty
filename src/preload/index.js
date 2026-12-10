@@ -1,26 +1,41 @@
-// Pont entre l'interface et le processus principal.
-// Chaque appel renvoie la donnée ou lève une Error avec le message du main.
+/**
+ * @file Bridge between the interface and the main process, exposed as `window.api`.
+ *
+ * Every call returns the data, or throws an Error carrying the main process's message.
+ */
 
 import { contextBridge, ipcRenderer } from 'electron'
 
+/**
+ * Calls an IPC handler of the main process.
+ *
+ * @param {string} channel IPC channel, e.g. `library:list`.
+ * @param {...*} args Arguments (structured-cloneable values only).
+ * @returns {Promise<*>} Data returned by the handler.
+ * @throws {Error} With the main process's message if the handler failed.
+ */
 async function call (channel, ...args) {
   const res = await ipcRenderer.invoke(channel, ...args)
-  if (!res?.ok) throw new Error(res?.error || 'Erreur inconnue')
+  if (!res?.ok) throw new Error(res?.error || 'Unknown error')
   return res.data
 }
 
+// Events the interface may subscribe to
 const EVENTS = new Set(['settings', 'library', 'downloads', 'party', 'player', 'toast'])
 
 contextBridge.exposeInMainWorld('api', {
+  /** App version, screen, external links (known sites only). */
   app: {
     info: () => call('app:info'),
     openExternal: (url) => call('app:openExternal', url)
   },
+  /** Settings (never with secrets) and choice of the movies folder. */
   settings: {
     get: () => call('settings:get'),
     update: (patch) => call('settings:update', patch),
     pickDownloadDir: () => call('settings:pickDownloadDir')
   },
+  /** Torrent sources: detection, saved sources, Prowlarr. */
   sources: {
     detect: (input, apiKey) => call('sources:detect', input, apiKey),
     add: (def) => call('sources:add', def),
@@ -30,16 +45,19 @@ contextBridge.exposeInMainWorld('api', {
     openSite: (url) => call('sources:openSite', url),
     prowlarrConnect: (opts) => call('sources:prowlarrConnect', opts)
   },
+  /** TMDB catalog. */
   catalog: {
     home: () => call('catalog:home'),
     search: (q) => call('catalog:search', q),
     movie: (id) => call('catalog:movie', id),
     testKey: (key) => call('catalog:testKey', key)
   },
+  /** Release search; results only carry opaque ids, never URLs. */
   releases: {
     forMovie: (movie) => call('releases:forMovie', movie),
     search: (q) => call('releases:search', q)
   },
+  /** Solo downloads, by info hash. */
   downloads: {
     start: (resultId, movie) => call('downloads:start', resultId, movie),
     pause: (ih) => call('downloads:pause', ih),
@@ -47,6 +65,7 @@ contextBridge.exposeInMainWorld('api', {
     remove: (ih, deleteFiles) => call('downloads:remove', ih, deleteFiles),
     snapshot: () => call('downloads:snapshot')
   },
+  /** Downloaded movies. */
   library: {
     list: () => call('library:list'),
     play: (ih) => call('library:play', ih),
@@ -55,6 +74,7 @@ contextBridge.exposeInMainWorld('api', {
     openFolder: () => call('library:openFolder'),
     disk: () => call('library:disk')
   },
+  /** Watch party. */
   party: {
     state: () => call('party:state'),
     create: (opts) => call('party:create', opts),
@@ -66,14 +86,22 @@ contextBridge.exposeInMainWorld('api', {
     chat: (text) => call('party:chat', text),
     watch: () => call('party:watch')
   },
+  /** mpv remote control. */
   player: {
     toggle: () => call('player:toggle'),
     seekRelative: (d) => call('player:seekRel', d),
     stop: () => call('player:stop')
   },
-  /** Abonnement à un flux d'événements ; renvoie la fonction de désabonnement */
+  /**
+   * Subscribes to an event stream.
+   *
+   * @param {'settings'|'library'|'downloads'|'party'|'player'|'toast'} event Event name.
+   * @param {(data: *) => void} cb Listener.
+   * @returns {() => void} Unsubscribe function.
+   * @throws {Error} If the event is unknown.
+   */
   on: (event, cb) => {
-    if (!EVENTS.has(event)) throw new Error('Événement inconnu : ' + event)
+    if (!EVENTS.has(event)) throw new Error('Unknown event: ' + event)
     const listener = (_e, data) => cb(data)
     ipcRenderer.on(event, listener)
     return () => ipcRenderer.removeListener(event, listener)

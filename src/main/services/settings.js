@@ -1,6 +1,9 @@
-// Réglages de l'application : userData/settings.json, écriture atomique.
-// Les secrets (clé TMDB, clés API Torznab) sont chiffrés par le système (safeStorage)
-// quand c'est disponible, et ne sont jamais renvoyés à l'interface.
+/**
+ * @file Application settings, stored in `userData/settings.json` with atomic writes.
+ *
+ * Secrets (TMDB key, Torznab and Prowlarr API keys) are encrypted by the operating
+ * system (safeStorage) when available, and are never sent to the interface.
+ */
 
 import { app, safeStorage } from 'electron'
 import { EventEmitter } from 'node:events'
@@ -14,6 +17,11 @@ const LANGS = new Set(['fr', 'en', 'orig', 'any'])
 const MAX_RES = new Set(['auto', '2160', '1080', '720'])
 const TMDB_LANGS = new Set(['fr-FR', 'fr-CA', 'en-US', 'en-GB', 'de-DE', 'it-IT', 'es-ES'])
 
+/**
+ * Settings of a fresh installation.
+ *
+ * @returns {object} Default settings.
+ */
 function defaults () {
   return {
     version: 1,
@@ -27,8 +35,15 @@ function defaults () {
   }
 }
 
-// --- chiffrement des secrets ---
+// --- Secret encryption ---
 
+/**
+ * Encrypts a secret for storage on disk.
+ *
+ * @param {string} value Secret in clear text.
+ * @returns {string|{ enc: string }} Encrypted value (base64), or the clear text if the
+ *   system offers no encryption, or `''` for an empty value.
+ */
 function seal (value) {
   if (!value) return ''
   if (safeStorage.isEncryptionAvailable()) {
@@ -37,6 +52,12 @@ function seal (value) {
   return value
 }
 
+/**
+ * Decrypts a secret read from disk.
+ *
+ * @param {string|{ enc: string }} value Value written by {@link seal}.
+ * @returns {string} Secret in clear text, or `''` if it cannot be decrypted.
+ */
 function unseal (value) {
   if (!value) return ''
   if (typeof value === 'string') return value
@@ -50,14 +71,26 @@ function unseal (value) {
   return ''
 }
 
-// --- validation ---
+// --- Validation ---
 
+/**
+ * @param {*} v Any value.
+ * @param {number} [max=500] Maximum length.
+ * @returns {string} The value if it is a string (truncated), otherwise `''`.
+ */
 const str = (v, max = 500) => (typeof v === 'string' ? v.slice(0, max) : '')
 
+/**
+ * Validates and normalizes a source definition.
+ *
+ * @param {object} s Source as entered or detected (`type`, `name`, `url`, `searchUrl`, `apiKey`...).
+ * @returns {object} Clean source, ready to be saved.
+ * @throws {Error} If the address is invalid or not http(s).
+ */
 function cleanSource (s) {
   const type = ['torznab', 'prowlarr'].includes(s.type) ? s.type : 'html'
   const keyed = type !== 'html'
-  const url = new URL(type === 'html' ? s.searchUrl.replace(/\{q\}/g, 'QQ') : s.url) // lève si invalide
+  const url = new URL(type === 'html' ? s.searchUrl.replace(/\{q\}/g, 'QQ') : s.url) // throws if invalid
   if (!/^https?:$/.test(url.protocol)) throw new Error(t('err.invalidAddress'))
   return {
     id: str(s.id, 40) || crypto.randomUUID(),
@@ -74,6 +107,11 @@ function cleanSource (s) {
   }
 }
 
+/**
+ * Application settings.
+ *
+ * @fires Settings#change After every save, with the full settings (secrets included).
+ */
 export class Settings extends EventEmitter {
   constructor () {
     super()
@@ -81,6 +119,11 @@ export class Settings extends EventEmitter {
     this.data = defaults()
   }
 
+  /**
+   * Reads the settings from disk, merged over the defaults.
+   *
+   * @returns {this} The instance, for chaining.
+   */
   load () {
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'))
@@ -95,11 +138,12 @@ export class Settings extends EventEmitter {
         sources: (raw.sources ?? []).map((s) => ({ ...s, apiKey: unseal(s.apiKey) }))
       }
     } catch (e) {
-      if (e.code !== 'ENOENT') console.log('[settings] lecture impossible, valeurs par défaut :', e.message)
+      if (e.code !== 'ENOENT') console.log('[settings] cannot read the file, using defaults:', e.message)
     }
     return this
   }
 
+  /** Writes the settings to disk (secrets encrypted) and emits `change`. */
   #save () {
     const disk = {
       ...this.data,
@@ -113,12 +157,20 @@ export class Settings extends EventEmitter {
     this.emit('change', this.data)
   }
 
-  /** Réglages complets, secrets compris (processus principal uniquement) */
+  /**
+   * Full settings, secrets included (main process only).
+   *
+   * @returns {object} Live settings object; do not modify it directly.
+   */
   get () {
     return this.data
   }
 
-  /** Vue pour l'interface : sans aucun secret */
+  /**
+   * View for the interface, without any secret.
+   *
+   * @returns {object} Settings with `tmdb.hasKey` and `sources[].hasApiKey` instead of the keys.
+   */
   publicView () {
     const d = this.data
     return {
@@ -132,16 +184,21 @@ export class Settings extends EventEmitter {
     }
   }
 
-  /** Mise à jour partielle et validée depuis l'interface */
+  /**
+   * Partial update from the interface. Unknown or invalid values are ignored.
+   *
+   * @param {object} [patch] Fields to change (`onboarded`, `ui`, `tmdb`, `prefs`, `party`).
+   * @returns {object} The new {@link Settings#publicView}.
+   */
   update (patch = {}) {
     const d = this.data
     if (typeof patch.onboarded === 'boolean') d.onboarded = patch.onboarded
     if (patch.ui && isLanguage(patch.ui.language) && patch.ui.language !== d.ui.language) {
       d.ui.language = patch.ui.language
       const l = LANGUAGES.find((x) => x.code === patch.ui.language)
-      // la langue des fiches TMDB suit celle de l'app (modifiable ensuite dans les options)
+      // TMDB pages follow the app language (can be changed afterwards in the settings)
       if (!patch.tmdb?.language) d.tmdb.language = l.tmdb
-      // pendant le premier lancement, la langue audio préférée suit aussi
+      // During the first launch, the preferred audio language follows too
       if (!d.onboarded && !patch.prefs?.audioLang) d.prefs.audioLang = l.audio
     }
     if (patch.tmdb) {
@@ -162,12 +219,25 @@ export class Settings extends EventEmitter {
     return this.publicView()
   }
 
+  /**
+   * Changes the movies folder.
+   *
+   * @param {string} dir Absolute path chosen in the system dialog.
+   * @throws {Error} If the path is not absolute.
+   */
   setDownloadDir (dir) {
     if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw new Error(t('err.invalidFolder'))
     this.data.downloadDir = dir
     this.#save()
   }
 
+  /**
+   * Adds a source.
+   *
+   * @param {object} def Source definition (see {@link cleanSource}).
+   * @returns {object} The saved source.
+   * @throws {Error} If it is invalid or already exists.
+   */
   addSource (def) {
     const s = cleanSource(def)
     const dup = this.data.sources.find((x) => (x.searchUrl ?? x.url) === (s.searchUrl ?? s.url))
@@ -177,6 +247,13 @@ export class Settings extends EventEmitter {
     return s
   }
 
+  /**
+   * Updates a source: enabled state, name, API key, indexer count.
+   *
+   * @param {string} id Source id.
+   * @param {object} [patch] Fields to change.
+   * @throws {Error} If the source does not exist.
+   */
   updateSource (id, patch = {}) {
     const s = this.data.sources.find((x) => x.id === id)
     if (!s) throw new Error(t('err.sourceNotFound'))
@@ -187,7 +264,12 @@ export class Settings extends EventEmitter {
     this.#save()
   }
 
-  /** Ajoute la source Prowlarr, ou met à jour celle qui existe déjà */
+  /**
+   * Adds the Prowlarr source, or updates the existing one (there is only ever one).
+   *
+   * @param {{ url: string, apiKey: string, indexerCount: number }} info Connection details.
+   * @returns {object} The saved source.
+   */
   upsertProwlarr ({ url, apiKey, indexerCount }) {
     const existing = this.data.sources.find((x) => x.type === 'prowlarr')
     if (existing) {
@@ -201,6 +283,11 @@ export class Settings extends EventEmitter {
     return src
   }
 
+  /**
+   * Removes a source.
+   *
+   * @param {string} id Source id.
+   */
   removeSource (id) {
     this.data.sources = this.data.sources.filter((x) => x.id !== id)
     this.#save()

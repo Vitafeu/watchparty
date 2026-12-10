@@ -2,7 +2,7 @@
   "name": "watchparty",
   "version": "0.2.0",
   "private": true,
-  "description": "Films et séries, seul ou en watchparty P2P synchronisée",
+  "description": "Find, download and watch movies, alone or in a synchronized P2P watch party",
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {

@@ -1,117 +1,131 @@
 # WatchParty
 
-Application de bureau (Windows, Linux) pour chercher des films, les télécharger dans la meilleure qualité pour son écran, et les regarder seul ou en watchparty P2P synchronisée. Chacun a sa propre copie : pas de serveur, pas de lag.
+Desktop app (Windows, Linux) to find movies, download them in the best quality for your screen, and watch them alone or in a synchronized P2P watch party. Everyone has their own copy: no server, no lag.
 
-WatchParty ne fournit aucun contenu. L'utilisateur ajoute ses propres sources et reste responsable de leur légalité.
+WatchParty provides no content. Users add their own sources and remain responsible for their legality.
 
-## Commandes
+The interface is available in English, French, German and Spanish (chosen on first launch, and in the settings).
+
+## Commands
 
 ```bash
-npm install          # dépendances
-npm run dev          # développement (rechargement à chaud de l'interface)
-npm start            # aperçu de la version compilée
-npm test             # tests des modules purs (analyse des releases, classement, détection)
-npm run dist:linux   # AppImage (sous Linux)
-npm run dist:win     # installeur NSIS (sous Windows)
+npm install          # dependencies
+npm run dev          # development (hot reload of the interface)
+npm start            # preview of the built app
+npm test             # tests of the pure modules (release parsing, ranking, detection, security)
+npm run check:i18n   # checks that every language has every translation
+npm run reset        # resets the app data (settings, sources, library); add -- --films to delete the movies too
+npm run dist:linux   # AppImage (on Linux)
+npm run dist:win     # NSIS installer (on Windows)
 ```
 
-Variables utiles : `WATCHPARTY_MPV` (chemin de mpv), `WATCHPARTY_MPV_ARGS` (options en plus, ex. `--hwdec=no`).
+Useful variables: `WATCHPARTY_MPV` (path to mpv), `WATCHPARTY_MPV_ARGS` (extra options, e.g. `--hwdec=no`).
 
 ## Architecture
 
 ```
 src/
-  main/                      processus principal (Node)
-    index.js                 crée les services et les relie à l'interface
-    window.js                fenêtre principale verrouillée
-    ipc.js                   toutes les fonctions appelables par l'interface, validées
-    catalog.js               releases d'un film + classement selon l'écran
+  main/                      main process (Node)
+    index.js                 creates the services and connects them to the interface
+    window.js                locked-down main window
+    ipc.js                   every function the interface can call, validated
+    i18n.js                  language of the main process
+    catalog.js               releases of a movie + ranking for the screen
     services/
-      settings.js            réglages (secrets chiffrés par le système)
-      library.js             librairie + métadonnées sauvegardées à côté des films
-      tmdb.js                catalogue TMDB (affiches, populaires, recherche)
-      http.js                réseau : requêtes limitées + navigateur caché pour les sites en JS
+      settings.js            settings (secrets encrypted by the system)
+      library.js             library + metadata saved next to the movies
+      tmdb.js                TMDB catalog (posters, popular movies, search)
+      http.js                network: limited requests + hidden browser for JavaScript sites
+      netguard.js            detection of local network addresses
     sources/
-      manager.js             recherche sur toutes les sources, dédoublonnage, résolution du lien
-      prowlarr.js            Prowlarr : détection de l'instance locale + recherche globale
-      torznab.js             flux Torznab (Jackett, indexeur Prowlarr seul...)
-      magnet.js              outils magnet
-      html/detect.js         détection automatique de la recherche sur un site
-      html/scrape.js         extraction générique des résultats
+      manager.js             search on every source, deduplication, link resolution
+      prowlarr.js            Prowlarr: detection of the local instance + global search
+      torznab.js             Torznab feeds (Jackett, a single Prowlarr indexer...)
+      magnet.js              magnet link helpers (parsing, cleaning)
+      html/detect.js         automatic detection of a site's search
+      html/scrape.js         generic extraction of results
     media/
-      release.js             analyse d'un nom de release (résolution, langue, codec...)
-      rank.js                choix de la meilleure version
+      release.js             parsing of a release name (resolution, language, codec...)
+      rank.js                choice of the best version
     torrent/
-      downloads.js           téléchargements solo
-      util.js                outils WebTorrent communs
+      downloads.js           solo downloads
+      util.js                shared WebTorrent helpers (main file, target checks)
     party/
-      controller.js          logique de la watchparty
-      room.js                room P2P (Hyperswarm)
-      sync.js                synchro play / pause / seek
-      party-torrent.js       torrent partagé de la room (coupé une fois que tout le monde a fini)
-    player/mpv.js            pilotage de mpv par IPC
-  preload/index.js           pont sécurisé main <-> interface (window.api)
-  renderer/                  interface React
-    src/pages/               Accueil, Recherche, Fiche film, Librairie, Téléchargements, Watchparty, Options, Onboarding
-    src/components/          composants réutilisables
-    src/lib/                 état global, navigation, formatage
-test/                        tests node:test des modules purs
-scripts/                     build de mpv, vérification des binaires embarqués
+      controller.js          watch party logic
+      room.js                P2P room (Hyperswarm)
+      code.js                room codes (with the host's key fingerprint)
+      sync.js                play / pause / seek sync
+      party-torrent.js       shared torrent of the room (cut off once everyone has finished)
+    player/mpv.js            mpv control over IPC
+  shared/i18n/               translations (en, fr, de, es), shared by main and interface
+  preload/index.js           secure bridge main <-> interface (window.api)
+  renderer/                  React interface
+    src/pages/               Home, Search, Movie, Library, Downloads, Watch party, Settings, Onboarding
+    src/components/          reusable components
+    src/lib/                 global state, navigation, formatting
+test/                        node:test tests of the pure modules
+scripts/                     mpv build, check of the bundled binaries, translation check, reset
 ```
+
+## Security
+
+- Every page runs in the Chromium sandbox, with context isolation and no Node access. Only the app page in the main window can call the main process, and every input is validated there.
+- Secrets (TMDB key, API keys) are encrypted with the system keychain (safeStorage) and never sent to the interface.
+- Watch party: the room code contains a fingerprint of the host's public key, so guests recognize the real host; another member cannot pose as the host. Messages are size- and rate-limited.
+- Torrents: magnet links are reduced to their info hash, name and trackers; a torrent that would overwrite existing files, has a hidden name or contains no video is refused before anything is written; deleting a movie only deletes the torrent's own files.
+- Links from sources cannot point to devices on the local network (except the source's own server, e.g. a local Prowlarr).
+- mpv's command socket is private and randomly named. Installers are built with hardened Electron fuses.
 
 ## Sources
 
-Le plus simple : installer Prowlarr, y ajouter ses indexeurs, puis « Connecter Prowlarr » dans WatchParty.
-La clé API est lue dans le `config.xml` de Prowlarr (`C:\ProgramData\Prowlarr` sous Windows, `~/.config/Prowlarr`
-ou `~/.config/prowlarr` sous Linux), et la recherche passe par `/api/v1/search` sur tous les indexeurs à la fois.
+The easiest way: install Prowlarr, add your indexers there, then click "Connect Prowlarr" in WatchParty.
+The API key is read from Prowlarr's `config.xml` (`C:\ProgramData\Prowlarr` on Windows, `~/.config/Prowlarr`
+or `~/.config/prowlarr` on Linux), and searches go through `/api/v1/search` on every indexer at once.
 
-### Prowlarr et sources : risques et précautions
+### Prowlarr and sources: risks and precautions
 
-Prowlarr ne fait que chercher : il interroge les indexeurs qu'on lui ajoute et renvoie des liens.
-Les risques viennent surtout de ce qu'on télécharge, du protocole BitTorrent et de la façon dont Prowlarr est installé.
+Prowlarr only searches: it queries the indexers you add to it and returns links.
+The risks mostly come from what you download, from the BitTorrent protocol, and from how Prowlarr is installed.
 
-**1. Droit d'auteur (le risque principal).**
-En Suisse, télécharger une œuvre publiée pour son usage privé est en principe toléré (art. 19 LDA), mais
-**mettre une œuvre à disposition d'autres personnes est interdit**, même sans le vouloir. Or BitTorrent envoie
-des morceaux du fichier aux autres pendant qu'il le télécharge : chaque téléchargement d'un film protégé est
-donc aussi un partage. Les logiciels et les jeux ne sont jamais couverts par l'usage privé. Ailleurs (France,
-Allemagne, etc.), même le simple téléchargement est souvent illégal et surveillé.
-- Ne télécharger que des contenus libres de droits ou sous licence libre (films du domaine public, Creative
-  Commons, films Blender, Internet Archive...), ou pour lesquels on a les droits.
-- Choisir des indexeurs qui ne proposent que ce type de contenu.
-- Un VPN cache l'adresse IP mais ne rend rien légal.
-- WatchParty ferme un torrent dès la fin du téléchargement (réglable) : cela limite le partage, mais ne
-  l'empêche pas pendant le téléchargement.
+**1. Copyright (the main risk).**
+In Switzerland, downloading a published work for private use is in principle tolerated (art. 19 of the Copyright
+Act), but **making a work available to other people is forbidden**, even unintentionally. BitTorrent sends pieces of
+the file to others while it downloads, so every download of a protected movie is also sharing. Software and games are
+never covered by private use. Elsewhere (France, Germany, etc.), even downloading alone is often illegal and monitored.
+- Only download content that is free of rights or under a free license (public domain movies, Creative Commons,
+  Blender films, Internet Archive...), or content you hold the rights to.
+- Choose indexers that only offer this kind of content.
+- A VPN hides your IP address but makes nothing legal.
+- WatchParty closes a torrent as soon as the download is finished (configurable): this limits sharing, but does
+  not prevent it during the download.
 
-**2. Fichiers piégés.** Les indexeurs publics contiennent de fausses releases : `.exe`, raccourcis `.lnk`,
-archives protégées par mot de passe, « codecs » à installer.
-- WatchParty refuse un torrent sans vidéo et ne lit que le fichier vidéo, avec mpv.
-- Ne jamais lancer un autre fichier du dossier téléchargé, ni installer quoi que ce soit qu'une release demande.
-- Garder mpv et WatchParty à jour (le lecteur est la seule chose qui ouvre le fichier).
+**2. Booby-trapped files.** Public indexers contain fake releases: `.exe` files, `.lnk` shortcuts,
+password-protected archives, "codecs" to install.
+- WatchParty refuses a torrent without a video and only plays the video file, with mpv.
+- Never run another file from the downloaded folder, and never install anything a release asks for.
+- Keep mpv and WatchParty up to date (the player is the only thing that opens the file).
 
-**3. Exposition de Prowlarr sur le réseau.** Prowlarr est un serveur web (port 9696) qui détient les comptes
-des indexeurs et une clé API qui donne tout pouvoir sur lui.
-- Laisser l'authentification activée (Settings > General > Security), avec un mot de passe solide.
-- Ne jamais ouvrir le port 9696 sur la box ni l'exposer sur Internet.
-- Ne pas partager la clé API ni le `config.xml`. WatchParty la chiffre (safeStorage) et ne la montre jamais.
-  En cas de doute : Settings > General > API Key > régénérer, puis « Connecter Prowlarr » à nouveau.
+**3. Prowlarr exposed on the network.** Prowlarr is a web server (port 9696) that holds the indexer accounts and
+an API key that gives full control over it.
+- Keep authentication enabled (Settings > General > Security), with a strong password.
+- Never open port 9696 on your router or expose it to the Internet.
+- Do not share the API key or `config.xml`. WatchParty encrypts the key (safeStorage) and never shows it.
+  If in doubt: Settings > General > API Key > regenerate, then "Connect Prowlarr" again.
 
-**4. Installation.** Ne télécharger Prowlarr que depuis prowlarr.com ou github.com/Prowlarr/Prowlarr, et le
-garder à jour. Sous Windows, l'installeur demande les droits administrateur pour installer un service ;
-ce n'est pas une raison d'accepter un installeur venu d'ailleurs.
+**4. Installation.** Only download Prowlarr from prowlarr.com or github.com/Prowlarr/Prowlarr, and keep it
+up to date. On Windows, the installer asks for administrator rights to install a service;
+that is no reason to accept an installer from anywhere else.
 
-**5. Vie privée.** Sur BitTorrent, son adresse IP est visible de tous les pairs, y compris des sociétés
-qui surveillent les échanges pour les ayants droit. En watchparty, les membres de la room voient aussi l'adresse
-IP des autres.
+**5. Privacy.** On BitTorrent, your IP address is visible to every peer, including companies that monitor
+exchanges for rights holders. In a watch party, room members also see each other's IP addresses.
 
-**6. Comptes sur les trackers privés.** Ils exigent souvent de repartager (ratio) et interdisent certains
-clients. WatchParty ne repartage pas par défaut : vérifier leurs règles avant d'y relier son compte, sous peine
-de bannissement.
+**6. Accounts on private trackers.** They often require you to keep sharing (ratio) and forbid some clients.
+WatchParty does not keep sharing by default: check their rules before linking your account, or you may be banned.
 
-**7. Sites protégés par une vérification anti-robots.** WatchParty ne contourne pas ces protections, et ce dépôt
-n'en fournira pas les moyens.
+**7. Sites protected by an anti-bot check.** WatchParty does not bypass these protections, and this repository
+will not provide the means to do so.
 
-## Données
+## Data
 
-- Réglages et index de la librairie : dossier `userData` d'Electron (`%APPDATA%\watchparty` sous Windows, `~/.config/watchparty` sous Linux).
-- À côté des films : `<dossier des films>/.watchparty/<infohash>/meta.json` et `source.torrent`. Ces fichiers suffisent à reconstruire la librairie et à relancer une watchparty sur un film déjà téléchargé.
+- Settings and library index: Electron's `userData` folder (`%APPDATA%\watchparty` on Windows, `~/.config/watchparty` on Linux).
+- Next to the movies: `<movies folder>/.watchparty/<infohash>/meta.json` and `source.torrent`. These files are enough to rebuild the library and to start a watch party again on a movie already downloaded.

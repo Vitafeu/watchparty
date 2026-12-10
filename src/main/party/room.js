@@ -1,3 +1,10 @@
+/**
+ * @file Peer-to-peer room over Hyperswarm.
+ *
+ * Members find each other on the DHT through a topic derived from the room code, and
+ * exchange newline-delimited JSON messages over encrypted connections.
+ */
+
 import Hyperswarm from 'hyperswarm'
 import DHT from 'hyperdht'
 import crypto from 'node:crypto'
@@ -5,36 +12,55 @@ import { EventEmitter } from 'node:events'
 import { StringDecoder } from 'node:string_decoder'
 import { newCode, isHostKey } from './code.js'
 
-const REFRESH_MS = 10_000 // relance de la recherche tant qu'on est seul
+const REFRESH_MS = 10_000 // search again while alone
 
-// Garde-fous contre un membre malveillant ou défaillant
-const MAX_PEERS = 16 // au-delà, les nouvelles connexions sont refusées
-const MAX_LINE = 8 * 1024 * 1024 // un message = une ligne JSON (le .torrent en base64 fait < 7 Mo)
-const RATE_BURST = 60 // messages d'affilée tolérés
-const RATE_PER_SEC = 25 // puis débit moyen
-const MAX_DROPPED = 500 // messages refusés avant de couper la connexion
+// Safeguards against a malicious or faulty member
+const MAX_PEERS = 16 // beyond this, new connections are refused
+const MAX_LINE = 8 * 1024 * 1024 // one message = one JSON line (a base64 .torrent is < 7 MB)
+const RATE_BURST = 60 // messages tolerated in a row
+const RATE_PER_SEC = 25 // then average rate
+const MAX_DROPPED = 500 // refused messages before the connection is closed
 
-// caractères de contrôle et d'inversion de sens d'écriture (faux noms, faux messages)
-const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g
+// Control and text-direction characters (fake names, fake messages)
+const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g
+/**
+ * Cleans text received from a member.
+ *
+ * @param {*} v Name or message.
+ * @param {number} max Maximum length.
+ * @returns {string} Text without control or direction characters, trimmed and truncated.
+ */
 export const cleanText = (v, max) => String(v ?? '').replace(CONTROL_RE, ' ').trim().slice(0, max)
 
-// DHT partagée entre les rooms : on la crée une fois et on la réutilise
+// DHT shared between rooms: created once and reused
 let sharedDHT = null
 
+/** @returns {DHT} The shared DHT node, created (again) if needed. */
 function getDHT () {
   if (!sharedDHT || sharedDHT.destroyed) sharedDHT = new DHT()
   return sharedDHT
 }
 
-// À appeler au démarrage de l'app : le bootstrap se fait pendant que l'utilisateur tape son code
+/**
+ * To be called when the app starts: the DHT bootstraps while the user types a code.
+ */
 export function warmUp () {
   const dht = getDHT()
   const t0 = Date.now()
   dht.fullyBootstrapped().then(() => {
-    console.log(`[dht] préchauffée en ${Date.now() - t0} ms | firewalled: ${dht.firewalled}`)
+    console.log(`[dht] warmed up in ${Date.now() - t0} ms | firewalled: ${dht.firewalled}`)
   })
 }
 
+/**
+ * A watch party room.
+ *
+ * @fires Room#peers With the member list (self first) whenever it changes.
+ * @fires Room#status `'connecting'`, `'searching'` or `'ready'`.
+ * @fires Room#chat `{ from, text }` for every chat message, including our own.
+ * @fires Room#msg `(peer, message)` for every other message.
+ * @fires Room#leave With the id of a member who left.
+ */
 export class Room extends EventEmitter {
   constructor () {
     super()
@@ -46,16 +72,33 @@ export class Room extends EventEmitter {
     this.discovery = null
   }
 
-  /** Paire de clés du host et code de la room, qui contient l'empreinte de sa clé publique */
+  /**
+   * Key pair of the host and room code, which contains the fingerprint of its public key.
+   *
+   * @returns {{ keyPair: { publicKey: Buffer, secretKey: Buffer }, code: string }} Host identity and code.
+   */
   static createHost () {
     const keyPair = DHT.keyPair()
     return { keyPair, code: newCode(keyPair.publicKey) }
   }
 
+  /**
+   * Logs a message with the time elapsed since joining.
+   *
+   * @param {string} msg Message.
+   */
   #log (msg) {
     console.log(`[+${((Date.now() - this.t0) / 1000).toFixed(1)}s] ${msg}`)
   }
 
+  /**
+   * Joins (or creates) the room.
+   *
+   * @param {string} code Canonical room code.
+   * @param {string} name Our nickname.
+   * @param {boolean} [host=false] True for the host.
+   * @param {{ publicKey: Buffer, secretKey: Buffer }} [keyPair] Host key pair (from {@link Room.createHost}).
+   */
   async join (code, name, host = false, keyPair = undefined) {
     this.t0 = Date.now()
     this.code = code
@@ -65,17 +108,17 @@ export class Room extends EventEmitter {
     const dht = getDHT()
     this.swarm = new Hyperswarm({ dht, ...(keyPair ? { keyPair } : {}) })
     this.myId = this.swarm.keyPair.publicKey.toString('hex')
-    this.#log('join demandé')
+    this.#log('join requested')
 
     dht.fullyBootstrapped().then(() => {
-      this.#log(`DHT prête | firewalled: ${dht.firewalled} | host: ${dht.host} | port: ${dht.port}`)
+      this.#log(`DHT ready | firewalled: ${dht.firewalled} | host: ${dht.host} | port: ${dht.port}`)
     })
 
     let wasConnecting = 0
     this.swarm.on('update', () => {
       const n = this.swarm.connecting
       if (n !== wasConnecting) {
-        this.#log(`tentatives de connexion en cours: ${n} | connexions: ${this.swarm.connections.size}`)
+        this.#log(`connection attempts: ${n} | connections: ${this.swarm.connections.size}`)
         wasConnecting = n
       }
     })
@@ -86,37 +129,43 @@ export class Room extends EventEmitter {
     this.discovery = this.swarm.join(topic, { server: true, client: true })
     this.#emitPeers()
     this.discovery.flushed().then(() => {
-      this.#log('room annoncée sur la DHT')
+      this.#log('room announced on the DHT')
       this.announced = true
       this.#updateStatus()
     })
 
-    // tant qu'on est seul, on force une nouvelle annonce + recherche
+    // While alone, force a new announcement and lookup
     this.refreshTimer = setInterval(() => {
       if (this.peers.size > 0) return
-      this.#log('relance de la recherche')
+      this.#log('searching again')
       try {
         Promise.resolve(this.discovery.refresh({ client: true, server: true })).catch(() => {})
       } catch {}
     }, REFRESH_MS)
   }
 
+  /**
+   * New encrypted connection with a member.
+   *
+   * @param {object} conn Hyperswarm connection (duplex stream).
+   * @param {{ publicKey: Buffer }} info Peer info; the public key is authenticated.
+   */
   #onConnection (conn, info) {
     const id = info.publicKey.toString('hex')
     if (this.peers.size >= MAX_PEERS || this.peers.has(id)) {
-      this.#log(`connexion refusée (${this.peers.has(id) ? 'déjà connecté' : 'room pleine'})`)
+      this.#log(`connection refused (${this.peers.has(id) ? 'already connected' : 'room full'})`)
       conn.on('error', () => {})
       conn.destroy()
       return
     }
     const ip = conn.rawStream?.remoteHost ?? null
-    // Le host est reconnu à sa clé publique (authentifiée par Hyperswarm), jamais à ce qu'il annonce
+    // The host is recognized by its public key (authenticated by Hyperswarm), never by what it claims
     const host = !this.host && isHostKey(this.code, info.publicKey)
-    this.#log(`connexion ouverte avec ${id.slice(0, 8)} | ip: ${ip}${host ? ' | host' : ''}`)
+    this.#log(`connection opened with ${id.slice(0, 8)} | ip: ${ip}${host ? ' | host' : ''}`)
     const peer = { id, name: id.slice(0, 6), host, ip, conn }
     this.peers.set(id, peer)
 
-    // limite de débit par membre (seau à jetons)
+    // Rate limit per member (token bucket)
     let tokens = RATE_BURST
     let last = Date.now()
     let dropped = 0
@@ -141,18 +190,18 @@ export class Room extends EventEmitter {
         if (allow()) {
           try { this.#onMessage(peer, JSON.parse(line)) } catch {}
         } else if (++dropped > MAX_DROPPED) {
-          this.#log(`${id.slice(0, 8)} envoie trop de messages : connexion coupée`)
+          this.#log(`${id.slice(0, 8)} sends too many messages: connection closed`)
           return conn.destroy()
         }
         i = buf.indexOf('\n')
       }
       if (buf.length > MAX_LINE) {
-        this.#log(`${id.slice(0, 8)} : message trop long, connexion coupée`)
+        this.#log(`${id.slice(0, 8)}: message too long, connection closed`)
         buf = ''
         conn.destroy()
       }
     })
-    conn.on('error', (e) => this.#log(`erreur connexion: ${e.message}`))
+    conn.on('error', (e) => this.#log(`connection error: ${e.message}`))
     conn.on('close', () => {
       if (this.peers.get(id) !== peer) return
       this.peers.delete(id)
@@ -164,11 +213,18 @@ export class Room extends EventEmitter {
     this.#emitPeers()
   }
 
+  /**
+   * Handles a message: `hello` updates the name, `chat` is cleaned and re-emitted,
+   * anything else is emitted as `msg`.
+   *
+   * @param {object} peer Member who sent it.
+   * @param {*} msg Parsed JSON message.
+   */
   #onMessage (peer, msg) {
     if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return
     if (msg.t === 'hello') {
       peer.name = cleanText(msg.name, 32) || peer.id.slice(0, 6)
-      // msg.host est ignoré : seule la clé publique compte
+      // msg.host is ignored: only the public key counts
       this.#emitPeers()
     } else if (msg.t === 'chat') {
       const text = cleanText(msg.text, 500)
@@ -178,24 +234,45 @@ export class Room extends EventEmitter {
     this.emit('msg', peer, msg)
   }
 
+  /**
+   * @param {object} peer Member.
+   * @param {object} msg Message, sent as one JSON line.
+   */
   #send (peer, msg) {
     if (!peer.conn.destroyed) peer.conn.write(JSON.stringify(msg) + '\n')
   }
 
+  /**
+   * Sends a message to every member.
+   *
+   * @param {object} msg Message.
+   */
   broadcast (msg) {
     for (const p of this.peers.values()) this.#send(p, msg)
   }
 
+  /**
+   * Sends a message to one member.
+   *
+   * @param {string} id Member id (hex public key).
+   * @param {object} msg Message.
+   */
   sendTo (id, msg) {
     const p = this.peers.get(id)
     if (p) this.#send(p, msg)
   }
 
+  /**
+   * Sends a chat message to everyone and shows it locally.
+   *
+   * @param {string} text Message.
+   */
   chat (text) {
     this.broadcast({ t: 'chat', text })
     this.emit('chat', { from: this.name, text })
   }
 
+  /** Recomputes the status and emits `status` if it changed. */
   #updateStatus () {
     const status = this.peers.size > 0 ? 'ready' : this.announced ? 'searching' : 'connecting'
     if (status === this.status) return
@@ -203,15 +280,17 @@ export class Room extends EventEmitter {
     this.emit('status', status)
   }
 
+  /** Emits the member list (self first). */
   #emitPeers () {
     this.#updateStatus()
     const list = [
-      { id: this.myId, name: this.name + ' (moi)', host: this.host },
+      { id: this.myId, name: this.name + ' (me)', host: this.host },
       ...[...this.peers.values()].map(({ id, name, host }) => ({ id, name, host }))
     ]
     this.emit('peers', list)
   }
 
+  /** Leaves the room and closes every connection. */
   async leave () {
     clearInterval(this.refreshTimer)
     this.refreshTimer = null

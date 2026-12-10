@@ -1,3 +1,8 @@
+/**
+ * @file Tests of the security safeguards: room codes, magnet cleaning, local network,
+ * torrent targets.
+ */
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
@@ -9,9 +14,10 @@ import { sanitizeMagnet } from '../src/main/sources/magnet.js'
 import { isPrivateIp, isLocalName } from '../src/main/services/netguard.js'
 import { targetProblem, topLevelName, pickMainFile } from '../src/main/torrent/util.js'
 
+/** @returns {Buffer} Random 32-byte public key. */
 const key = () => crypto.randomBytes(32)
 
-test('code de room : le host est reconnu à sa clé, pas un autre membre', () => {
+test('room code: the host is recognized by its key, not another member', () => {
   const host = key()
   const code = newCode(host)
   assert.equal(code.length, CODE_LEN)
@@ -19,35 +25,41 @@ test('code de room : le host est reconnu à sa clé, pas un autre membre', () =>
   for (let i = 0; i < 50; i++) assert.ok(!isHostKey(code, key()))
 })
 
-test('code de room : saisie tolérante, format strict', () => {
+test('room code: tolerant input, strict format', () => {
   const code = newCode(key())
   assert.equal(normalizeCode(formatCode(code).toUpperCase()), code)
   assert.equal(normalizeCode(' ' + formatCode(code) + ' '), code)
   assert.equal(normalizeCode('abc'), null)
-  assert.equal(normalizeCode(code.slice(0, -1) + '0'), null) // 0 n'est pas dans l'alphabet
-  assert.equal(normalizeCode('a'.repeat(16)), null) // ancien format
+  assert.equal(normalizeCode(code.slice(0, -1) + '0'), null) // 0 is not in the alphabet
+  assert.equal(normalizeCode('a'.repeat(16)), null) // old format
 })
 
-test('magnet : on ne garde que xt, dn et des trackers valides', () => {
+test('magnet: only xt, dn and valid trackers are kept', () => {
   const m = sanitizeMagnet('magnet:?xt=urn:btih:08ADA5A7A6183AAE1E09D831DF6748D566095A10&dn=Sintel&tr=udp%3A%2F%2Ft.example%3A1337&xs=http%3A%2F%2F192.168.1.1%2Fx.torrent&ws=http%3A%2F%2F10.0.0.2%2F&as=http%3A%2F%2Flocalhost%2F&tr=file%3A%2F%2F%2Fetc%2Fpasswd')
   assert.ok(m.startsWith('magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10'))
   const p = new URLSearchParams(m.slice(8))
   assert.deepEqual(p.getAll('tr'), ['udp://t.example:1337'])
   assert.equal(p.get('dn'), 'Sintel')
   for (const k of ['xs', 'ws', 'as']) assert.equal(p.get(k), null)
-  assert.equal(sanitizeMagnet('magnet:?dn=rien'), null)
-  assert.equal(sanitizeMagnet('http://exemple.com'), null)
+  assert.equal(sanitizeMagnet('magnet:?dn=nothing'), null)
+  assert.equal(sanitizeMagnet('http://example.com'), null)
 })
 
-test('réseau local reconnu', () => {
+test('local network recognized', () => {
   for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.20.0.1', '169.254.1.1', '100.64.0.1', '::1', 'fe80::1', 'fd00::1', '::ffff:192.168.1.1', '0.0.0.0']) {
     assert.ok(isPrivateIp(ip), ip)
   }
   for (const ip of ['1.1.1.1', '8.8.8.8', '2606:4700::1111']) assert.ok(!isPrivateIp(ip), ip)
-  for (const h of ['localhost', 'box.lan', 'nas.local', 'routeur', '[::1]']) assert.ok(isLocalName(h), h)
+  for (const h of ['localhost', 'box.lan', 'nas.local', 'router', '[::1]']) assert.ok(isLocalName(h), h)
   assert.ok(!isLocalName('example.com'))
 })
 
+/**
+ * Minimal stand-in for a WebTorrent torrent with metadata.
+ *
+ * @param {string[]} paths File paths; `.mkv` files are large, others small.
+ * @returns {{ files: object[] }} Fake torrent.
+ */
 function fakeTorrent (paths) {
   return {
     files: paths.map((p) => ({
@@ -61,13 +73,13 @@ function fakeTorrent (paths) {
   }
 }
 
-test('torrent : collisions, noms cachés et absence de vidéo refusés', () => {
+test('torrent: collisions, hidden names and missing video refused', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-test-'))
-  fs.mkdirSync(path.join(dir, 'Existant'))
+  fs.mkdirSync(path.join(dir, 'Existing'))
   try {
     assert.equal(targetProblem(fakeTorrent(['Film/film.mkv', 'Film/info.nfo']), dir), null)
-    assert.equal(targetProblem(fakeTorrent(['Existant/film.mkv']), dir)?.key, 'err.pathExists')
-    assert.equal(targetProblem(fakeTorrent(['Existant/film.mkv']), dir, 'Existant'), null) // reprise
+    assert.equal(targetProblem(fakeTorrent(['Existing/film.mkv']), dir)?.key, 'err.pathExists')
+    assert.equal(targetProblem(fakeTorrent(['Existing/film.mkv']), dir, 'Existing'), null) // resume
     assert.equal(targetProblem(fakeTorrent(['.watchparty/abc/meta.json']), dir)?.key, 'err.badTorrentName')
     assert.equal(targetProblem(fakeTorrent(['.bashrc']), dir)?.key, 'err.badTorrentName')
     assert.equal(targetProblem(fakeTorrent(['Pack/setup.exe']), dir)?.key, 'err.noVideo')
@@ -77,8 +89,8 @@ test('torrent : collisions, noms cachés et absence de vidéo refusés', () => {
   }
 })
 
-test('torrent : le film est toujours une vidéo', () => {
-  const t = fakeTorrent(['Pack/gros.exe', 'Pack/film.mkv'])
+test('torrent: the movie is always a video', () => {
+  const t = fakeTorrent(['Pack/big.exe', 'Pack/film.mkv'])
   t.files[0].length = 1e9
   assert.equal(pickMainFile(t).name, 'film.mkv')
   assert.equal(t.files[0].selected, false)

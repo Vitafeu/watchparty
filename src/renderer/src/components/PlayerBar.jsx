@@ -1,9 +1,13 @@
-// Barre de contrôle du lecteur, visible tant que la fenêtre mpv est ouverte
+/**
+ * @file Player control bar, shown while the mpv window is open.
+ */
+
 import { useStore, useAction } from '../lib/store.jsx'
 import { fmtTime } from '../lib/format.js'
 import { Progress } from './ui.jsx'
 import { IconPause, IconPlay, IconRewind, IconForward, IconStop, IconLock } from './Icons.jsx'
 
+/** Play/pause, ±10 s, stop and position; disabled for guests when the host keeps control. */
 export default function PlayerBar () {
   const { api, player, party, t } = useStore()
   const [run] = useAction()

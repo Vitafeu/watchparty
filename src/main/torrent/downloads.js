@@ -1,6 +1,10 @@
-// Téléchargements "solo" (hors watchparty). Un client WebTorrent dédié, port aléatoire.
-// Par défaut, un torrent terminé est fermé aussitôt (pas de partage après coup) :
-// réglable dans les options ("continuer à partager").
+/**
+ * @file Solo downloads (outside watch parties), with a dedicated WebTorrent client on a
+ * random port.
+ *
+ * By default a finished torrent is closed at once (no sharing afterwards); this can be
+ * changed in the settings ("keep sharing").
+ */
 
 import WebTorrent from 'webtorrent'
 import { EventEmitter } from 'node:events'
@@ -8,16 +12,27 @@ import { destroyAsync, pickMainFile, targetProblem, topLevelName, torrentFiles }
 import { infoHashFromMagnet, sanitizeMagnet } from '../sources/magnet.js'
 import { t } from '../i18n.js'
 
+/**
+ * Solo downloads.
+ *
+ * @fires DownloadManager#change When the state of a download changes (and every second while active).
+ * @fires DownloadManager#completed With the info hash, when a movie is fully downloaded.
+ * @fires DownloadManager#error With a message, on a client error.
+ */
 export class DownloadManager extends EventEmitter {
+  /**
+   * @param {{ settings: import('../services/settings.js').Settings, library: import('../services/library.js').Library }} deps Services.
+   */
   constructor ({ settings, library }) {
     super()
     this.settings = settings
     this.library = library
     this.client = null
-    this.active = new Map() // infoHash -> { torrent, file }
+    this.active = new Map() // infoHash -> { torrent, file, error }
     this.timer = null
   }
 
+  /** @returns {WebTorrent} The WebTorrent client, created on first use. */
   #client () {
     if (!this.client) {
       this.client = new WebTorrent()
@@ -26,14 +41,22 @@ export class DownloadManager extends EventEmitter {
     return this.client
   }
 
+  /**
+   * @param {string} infoHash Info hash.
+   * @returns {boolean} True if the torrent is being handled by this manager.
+   */
   has (infoHash) {
     return this.active.has(infoHash)
   }
 
   /**
-   * Lance un téléchargement.
-   * @param {{ magnet?: string, torrent?: Buffer }} src
-   * @param {{ meta, release, dir? }} info  métadonnées sauvegardées avec le film
+   * Starts a download.
+   *
+   * @param {{ magnet?: string, torrent?: Uint8Array }} src Magnet link (cleaned here) or .torrent content.
+   * @param {{ meta?: object, release?: object, dir?: string }} [info] Metadata saved with the movie,
+   *   and the folder to use (the movies folder by default).
+   * @returns {Promise<{ infoHash: string, already?: boolean }>} Info hash; `already` if the movie is already downloaded.
+   * @throws {Error} If the source is invalid.
    */
   async start (src, { meta, release, dir: forcedDir } = {}) {
     if (src.magnet) {
@@ -53,8 +76,8 @@ export class DownloadManager extends EventEmitter {
     const dir = forcedDir ?? this.settings.get().downloadDir
     const torrent = this.#client().add(src.magnet ?? src.torrent, { path: dir })
 
-    // Dès que la liste des fichiers est connue, et avant toute écriture : on refuse un torrent
-    // qui écraserait des fichiers existants, un nom caché ou un torrent sans vidéo.
+    // As soon as the file list is known, and before anything is written: refuse a torrent
+    // that would overwrite existing files, has a hidden name, or has no video.
     let rejected = null
     torrent.once('metadata', () => {
       const owned = this.library.get(torrent.infoHash)
@@ -65,7 +88,7 @@ export class DownloadManager extends EventEmitter {
         if (this.active.get(torrent.infoHash)?.torrent === torrent) this.#fail(torrent.infoHash, rejected)
         return
       }
-      // le nom est enregistré tout de suite : c'est ce qui autorise une reprise plus tard
+      // The name is recorded right away: this is what allows resuming later
       this.library.upsert(torrent.infoHash, { rootName: topLevelName(torrent), files: torrentFiles(torrent) }).catch(() => {})
     })
 
@@ -80,14 +103,14 @@ export class DownloadManager extends EventEmitter {
       torrent.once('error', onErr)
       })
     } catch (e) {
-      // déjà en cours dans ce client (ajout d'un .torrent déjà présent) : ce n'est pas une erreur
+      // Already running in this client (a .torrent added twice): not an error
       const dup = /duplicate torrent ([0-9a-f]{40,64})/i.exec(e?.message ?? '')
       if (dup) return { infoHash: dup[1].toLowerCase() }
       throw e
     }
 
     if (this.active.has(infoHash)) {
-      // doublon détecté après coup (cas d'un .torrent) : WebTorrent a déjà refusé le second
+      // Duplicate found afterwards (case of a .torrent): WebTorrent already refused the second one
       return { infoHash }
     }
 
@@ -127,7 +150,12 @@ export class DownloadManager extends EventEmitter {
     return { infoHash }
   }
 
-  /** Reprend un téléchargement en pause, depuis le .torrent sauvegardé (ou le magnet) */
+  /**
+   * Resumes a paused download, from the saved .torrent (or the magnet link).
+   *
+   * @param {string} infoHash Info hash.
+   * @throws {Error} If the movie is not in the library or has nothing to resume from.
+   */
   async resume (infoHash) {
     const item = this.library.get(infoHash)
     if (!item) throw new Error(t('err.notInLibrary'))
@@ -135,10 +163,15 @@ export class DownloadManager extends EventEmitter {
     const torrent = await this.library.torrentFile(infoHash)
     const src = torrent ? { torrent } : item.magnet ? { magnet: item.magnet } : null
     if (!src) throw new Error(t('err.noResumeSource'))
-    // le film reste dans le dossier où il a commencé
+    // The movie stays in the folder where it started
     await this.start(src, { meta: item.meta, release: item.release, dir: item.dir })
   }
 
+  /**
+   * Pauses a download (the torrent is closed, the files stay).
+   *
+   * @param {string} infoHash Info hash.
+   */
   async pause (infoHash) {
     await this.#close(infoHash)
     if (this.library.get(infoHash)?.status === 'downloading') {
@@ -147,18 +180,33 @@ export class DownloadManager extends EventEmitter {
     this.emit('change')
   }
 
-  /** Libère un torrent pour qu'un autre client (la watchparty) le prenne en charge */
+  /**
+   * Releases a torrent so that another client (the watch party) can take it over.
+   *
+   * @param {string} infoHash Info hash.
+   */
   async detach (infoHash) {
     if (!this.active.has(infoHash)) return
     await this.pause(infoHash)
   }
 
+  /**
+   * Stops a download and removes the movie from the library.
+   *
+   * @param {string} infoHash Info hash.
+   * @param {boolean} deleteFiles Also delete the downloaded files.
+   */
   async remove (infoHash, deleteFiles) {
     await this.#close(infoHash)
     await this.library.remove(infoHash, deleteFiles)
     this.emit('change')
   }
 
+  /**
+   * Closes a torrent handled by this manager.
+   *
+   * @param {string} infoHash Info hash.
+   */
   async #close (infoHash) {
     const entry = this.active.get(infoHash)
     if (!entry) return
@@ -166,18 +214,26 @@ export class DownloadManager extends EventEmitter {
     await destroyAsync(entry.torrent)
   }
 
+  /**
+   * Stops a download on error and records the message in the library.
+   *
+   * @param {string} infoHash Info hash.
+   * @param {Error|string} e Error.
+   */
   async #fail (infoHash, e) {
-    console.log('[downloads] erreur', infoHash, e?.message)
+    console.log('[downloads] error', infoHash, e?.message)
     await this.#close(infoHash)
     await this.library.upsert(infoHash, { status: 'error', error: e?.message ?? String(e) }).catch(() => {})
     this.emit('change')
   }
 
+  /** Starts the one-second progress timer if needed. */
   #ensureTimer () {
     if (this.timer) return
     this.timer = setInterval(() => this.#tick(), 1000)
   }
 
+  /** Marks finished downloads as done (and closes them unless seeding is on), then emits `change`. */
   async #tick () {
     if (!this.active.size) {
       clearInterval(this.timer)
@@ -195,7 +251,12 @@ export class DownloadManager extends EventEmitter {
     this.emit('change')
   }
 
-  /** État en direct des téléchargements (pour l'interface) */
+  /**
+   * Live state of the downloads (for the interface).
+   *
+   * @returns {Record<string, { phase: 'metadata'|'downloading'|'seeding', progress: number, downloaded: number, length: number, speed: number, uploadSpeed: number, peers: number, eta: number|null }>}
+   *   State per info hash; speeds in bytes per second, `eta` in seconds.
+   */
   snapshot () {
     const out = {}
     for (const [infoHash, { torrent, file }] of this.active) {
@@ -216,11 +277,16 @@ export class DownloadManager extends EventEmitter {
     return out
   }
 
-  /** Relance au démarrage ce qui était en cours à la fermeture */
+  /**
+   * On startup, resumes what was running when the app was closed.
+   *
+   * @param {string[]} hashes Info hashes listed by the library.
+   */
   async resumeInterrupted (hashes) {
-    for (const h of hashes) await this.resume(h).catch((e) => console.log('[downloads] reprise', h, e.message))
+    for (const h of hashes) await this.resume(h).catch((e) => console.log('[downloads] resume', h, e.message))
   }
 
+  /** Closes every torrent and the client (when the app quits). */
   async destroy () {
     clearInterval(this.timer)
     for (const h of [...this.active.keys()]) await this.#close(h)

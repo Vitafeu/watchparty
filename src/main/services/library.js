@@ -1,8 +1,12 @@
-// Librairie des films téléchargés (ou en cours).
-// - index rapide : userData/library.json
-// - à côté des fichiers : <dossier>/.watchparty/<infohash>/meta.json + source.torrent
-//   (titre, affiche, lien magnet, release...). C'est ce qui permet de relancer une
-//   watchparty sur un film déjà téléchargé, et de retrouver la librairie si l'index est perdu.
+/**
+ * @file Library of downloaded (or downloading) movies.
+ *
+ * - Quick index: `userData/library.json`.
+ * - Next to the files: `<folder>/.watchparty/<infohash>/meta.json` and `source.torrent`
+ *   (title, poster, magnet link, release...). This is what allows a watch party to be
+ *   started again on a movie already downloaded, and the library to be rebuilt if the
+ *   index is lost.
+ */
 
 import { app } from 'electron'
 import { EventEmitter } from 'node:events'
@@ -13,14 +17,25 @@ import { parseRelease } from '../media/release.js'
 import { t } from '../i18n.js'
 
 const HASH_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/
+// Folder holding the movie records, inside the movies folder
 const META_DIR = '.watchparty'
 
+/**
+ * @param {string} parent Folder.
+ * @param {string} child Absolute path.
+ * @returns {boolean} True if `child` is strictly inside `parent` (never `parent` itself).
+ */
 function inside (parent, child) {
   const rel = path.relative(parent, child)
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel)
 }
 
-/** Garde uniquement des métadonnées propres (elles peuvent venir d'un autre membre de la room) */
+/**
+ * Keeps only clean metadata (it may come from another member of the room).
+ *
+ * @param {object} [m] Raw metadata.
+ * @returns {{ mediaType: 'movie', tmdbId: number|null, title: string, originalTitle: string, year: number|null, overview: string, posterPath: string|null, backdropPath: string|null, rating: number|null }} Clean metadata.
+ */
 export function cleanMeta (m = {}) {
   const s = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
   const img = (p) => (typeof p === 'string' && /^\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(p) ? p : null)
@@ -38,11 +53,20 @@ export function cleanMeta (m = {}) {
 }
 
 const STATUSES = new Set(['downloading', 'paused', 'done', 'error'])
+/**
+ * @param {*} v Path read from a record.
+ * @returns {string|null} The path if it is a relative path of reasonable length, otherwise null.
+ */
 const relPath = (v) => (typeof v === 'string' && v.length < 4096 && !path.isAbsolute(v) ? v : null)
 
 /**
- * Fiche lue dans le dossier des films (.watchparty/<hash>/meta.json) : ce dossier peut
- * venir d'ailleurs (disque externe, dossier partagé), on ne garde que des champs propres.
+ * Movie record read from the movies folder (`.watchparty/<hash>/meta.json`). That folder
+ * may come from elsewhere (external drive, shared folder), so only clean fields are kept.
+ *
+ * @param {object} [raw] Parsed `meta.json`.
+ * @param {string} infoHash Info hash (name of the record's folder).
+ * @param {string} dir Movies folder the record was found in.
+ * @returns {object} Library item.
  */
 export function cleanSidecar (raw = {}, infoHash, dir) {
   const files = Array.isArray(raw.files) ? raw.files.map(relPath).filter(Boolean).slice(0, 5000) : undefined
@@ -66,7 +90,15 @@ export function cleanSidecar (raw = {}, infoHash, dir) {
   }
 }
 
+/**
+ * Movie library.
+ *
+ * @fires Library#change Whenever an item is added, changed or removed.
+ */
 export class Library extends EventEmitter {
+  /**
+   * @param {import('./settings.js').Settings} settings Settings (movies folder).
+   */
   constructor (settings) {
     super()
     this.settings = settings
@@ -75,13 +107,19 @@ export class Library extends EventEmitter {
     this.saveTimer = null
   }
 
+  /**
+   * Loads the index, adds the movies found in the movies folder, and marks the
+   * downloads interrupted by the last shutdown (listed in `this.interrupted`).
+   *
+   * @returns {Promise<void>}
+   */
   async init () {
     try {
       const raw = JSON.parse(await fsp.readFile(this.file, 'utf8'))
       for (const it of raw.items ?? []) if (HASH_RE.test(it.infoHash)) this.items.set(it.infoHash, it)
     } catch {}
     await this.scan(this.settings.get().downloadDir)
-    // téléchargements interrompus par la fermeture de l'app : relancés par le DownloadManager
+    // Downloads interrupted when the app was closed: resumed by the DownloadManager
     this.interrupted = []
     for (const it of this.items.values()) {
       if (it.status === 'downloading') {
@@ -92,7 +130,12 @@ export class Library extends EventEmitter {
     this.#saveSoon()
   }
 
-  /** Récupère les films présents dans un dossier (après réinstallation, changement de dossier...) */
+  /**
+   * Picks up the movies present in a folder (after a reinstall, a change of folder...).
+   *
+   * @param {string} dir Movies folder.
+   * @returns {Promise<number>} Number of movies added.
+   */
   async scan (dir) {
     const metaRoot = path.join(dir, META_DIR)
     let entries = []
@@ -116,22 +159,33 @@ export class Library extends EventEmitter {
     return added
   }
 
+  /** Saves the index shortly (changes are grouped) and emits `change` now. */
   #saveSoon () {
     clearTimeout(this.saveTimer)
     this.saveTimer = setTimeout(() => this.#save().catch((e) => console.log('[library]', e.message)), 300)
     this.emit('change')
   }
 
+  /** Writes the index atomically. */
   async #save () {
     const tmp = this.file + '.tmp'
     await fsp.writeFile(tmp, JSON.stringify({ version: 1, items: [...this.items.values()] }, null, 2))
     await fsp.rename(tmp, this.file)
   }
 
+  /**
+   * @param {object} item Library item.
+   * @returns {string} Folder of its record, next to the movie.
+   */
   #sidecarDir (item) {
     return path.join(item.dir, META_DIR, item.infoHash)
   }
 
+  /**
+   * Writes the record (`meta.json`) next to the movie, without the absolute folder.
+   *
+   * @param {object} item Library item.
+   */
   async #writeSidecar (item) {
     const dir = this.#sidecarDir(item)
     await fsp.mkdir(dir, { recursive: true })
@@ -139,11 +193,22 @@ export class Library extends EventEmitter {
     await fsp.writeFile(path.join(dir, 'meta.json'), JSON.stringify(portable, null, 2))
   }
 
+  /**
+   * @param {string} infoHash Info hash.
+   * @returns {object|null} Library item, with absolute paths (main process only).
+   */
   get (infoHash) {
     return this.items.get(infoHash) ?? null
   }
 
-  /** Crée ou met à jour un film ; écrit aussi le meta.json à côté des fichiers */
+  /**
+   * Creates or updates a movie; also writes its `meta.json` next to the files.
+   *
+   * @param {string} infoHash Info hash.
+   * @param {object} patch Fields to change (`meta` is cleaned with {@link cleanMeta}).
+   * @returns {Promise<object>} The updated item.
+   * @throws {Error} If the info hash is invalid.
+   */
   async upsert (infoHash, patch) {
     if (!HASH_RE.test(infoHash)) throw new Error(t('err.invalidId'))
     const prev = this.items.get(infoHash)
@@ -158,10 +223,16 @@ export class Library extends EventEmitter {
     }
     this.items.set(infoHash, item)
     this.#saveSoon()
-    await this.#writeSidecar(item).catch((e) => console.log('[library] meta.json :', e.message))
+    await this.#writeSidecar(item).catch((e) => console.log('[library] meta.json:', e.message))
     return item
   }
 
+  /**
+   * Saves the `.torrent` file next to the movie (used to resume or share it later).
+   *
+   * @param {string} infoHash Info hash.
+   * @param {Buffer} buffer Content of the `.torrent` file.
+   */
   async saveTorrentFile (infoHash, buffer) {
     const item = this.items.get(infoHash)
     if (!item || !buffer?.length) return
@@ -170,6 +241,10 @@ export class Library extends EventEmitter {
     await fsp.writeFile(path.join(dir, 'source.torrent'), buffer)
   }
 
+  /**
+   * @param {string} infoHash Info hash.
+   * @returns {Promise<Buffer|null>} Saved `.torrent` file, or null.
+   */
   async torrentFile (infoHash) {
     const item = this.items.get(infoHash)
     if (!item) return null
@@ -180,7 +255,10 @@ export class Library extends EventEmitter {
     }
   }
 
-  /** Chemin absolu du fichier vidéo, s'il existe */
+  /**
+   * @param {string} infoHash Info hash.
+   * @returns {string|null} Absolute path of the video file, if it exists inside the movie's folder.
+   */
   videoPath (infoHash) {
     const item = this.items.get(infoHash)
     if (!item?.filePath) return null
@@ -189,6 +267,11 @@ export class Library extends EventEmitter {
     return fs.existsSync(p) ? p : null
   }
 
+  /**
+   * Records that the movie was just played.
+   *
+   * @param {string} infoHash Info hash.
+   */
   markPlayed (infoHash) {
     const item = this.items.get(infoHash)
     if (!item) return
@@ -196,7 +279,11 @@ export class Library extends EventEmitter {
     this.#saveSoon()
   }
 
-  /** Vue pour l'interface (sans chemins absolus) */
+  /**
+   * View for the interface, most recent first, without absolute paths.
+   *
+   * @returns {object[]} Library items.
+   */
   list () {
     return [...this.items.values()]
       .sort((a, b) => (b.completedAt ?? b.addedAt) - (a.completedAt ?? a.addedAt))
@@ -216,8 +303,11 @@ export class Library extends EventEmitter {
   }
 
   /**
-   * Espace disque : taille réelle de chaque film (fichier vidéo sur le disque),
-   * total utilisé, et espace libre / total du disque qui contient le dossier des films.
+   * Disk usage: real size of each movie (video file on disk), total used, and
+   * free / total space of the drive holding the movies folder.
+   *
+   * @returns {Promise<{ used: number, free: number, total: number, drive: string|null, items: Record<string, number> }>}
+   *   Sizes in bytes; `drive` is the drive letter on Windows (e.g. `D:`), null elsewhere.
    */
   async diskUsage () {
     const items = {}
@@ -228,7 +318,7 @@ export class Library extends EventEmitter {
       if (!inside(it.dir, p)) continue
       try {
         const st = await fsp.stat(p)
-        // les fichiers en cours de téléchargement peuvent être creux : on compte les blocs réellement écrits si possible
+        // Files being downloaded may be sparse: count the blocks actually written when possible
         const size = st.blocks ? Math.min(st.size, st.blocks * 512) : st.size
         items[it.infoHash] = size
         used += size
@@ -246,12 +336,17 @@ export class Library extends EventEmitter {
       } catch {}
       if (path.dirname(d) === d) break
     }
-    // lettre du lecteur sous Windows (« D: ») ; pas de nom utile ailleurs
+    // Drive letter on Windows ("D:"); no useful name elsewhere
     const drive = process.platform === 'win32' ? path.parse(dir).root.replace(/\\$/, '') : null
     return { used, free, total, drive, items }
   }
 
-  /** Supprime de la librairie, et du disque si demandé */
+  /**
+   * Removes a movie from the library, and from the disk if asked.
+   *
+   * @param {string} infoHash Info hash.
+   * @param {boolean} [deleteFiles=false] Also delete the downloaded files.
+   */
   async remove (infoHash, deleteFiles = false) {
     const item = this.items.get(infoHash)
     if (!item) return
@@ -262,9 +357,11 @@ export class Library extends EventEmitter {
   }
 
   /**
-   * Supprime uniquement les fichiers du torrent, puis les dossiers devenus vides.
-   * Jamais de suppression récursive d'un dossier entier : si l'utilisateur y a rangé
-   * autre chose, ou si un dossier du même nom existait déjà, son contenu est conservé.
+   * Deletes only the files of the torrent, then the folders left empty.
+   * Never deletes a whole folder recursively: if the user stored something else in it,
+   * or if a folder with the same name already existed, its content is kept.
+   *
+   * @param {object} item Library item.
    */
   async #deleteFiles (item) {
     const root = item.rootName ? path.resolve(item.dir, item.rootName) : null
@@ -274,14 +371,19 @@ export class Library extends EventEmitter {
     for (const rel of files) {
       const p = path.resolve(item.dir, rel)
       if (p !== root && !inside(root, p)) continue
-      await fsp.rm(p, { force: true }).catch((e) => console.log('[library] suppression', e.message))
+      await fsp.rm(p, { force: true }).catch((e) => console.log('[library] delete', e.message))
       for (let d = path.dirname(p); inside(root, d) || d === root; d = path.dirname(d)) dirs.add(d)
     }
-    // les plus profonds d'abord ; rmdir échoue (et on ignore) si le dossier n'est pas vide
+    // Deepest first; rmdir fails (ignored) if the folder is not empty
     for (const d of [...dirs].sort((a, b) => b.length - a.length)) await fsp.rmdir(d).catch(() => {})
   }
 
-  /** Emplacement à montrer dans l'explorateur */
+  /**
+   * Location to show in the file explorer.
+   *
+   * @param {string} infoHash Info hash.
+   * @returns {string|null} Video file, else the torrent's folder, else the movies folder.
+   */
   revealPath (infoHash) {
     const item = this.items.get(infoHash)
     if (!item) return null

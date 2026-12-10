@@ -1,9 +1,18 @@
-// Liste des options de téléchargement : la meilleure mise en avant, toutes les autres dessous
+/**
+ * @file Download options for a movie: the best one highlighted, all the others below.
+ */
+
 import { useState } from 'react'
 import { useT } from '../lib/store.jsx'
 import { fmtBytes, RES_LABEL, langLabel, SOURCE_LABEL, CODEC_LABEL } from '../lib/format.js'
 import { IconDownload, IconUsers, IconSpark } from './Icons.jsx'
 
+/**
+ * Tags describing a release (resolution, languages, source, codec, HDR, audio).
+ *
+ * @param {object} props
+ * @param {object|null} props.parsed Parsed release name.
+ */
 export function ReleaseTags ({ parsed }) {
   if (!parsed) return null
   return (
@@ -18,17 +27,38 @@ export function ReleaseTags ({ parsed }) {
   )
 }
 
+/**
+ * Number of seeders, colored (`?` when unknown).
+ *
+ * @param {object} props
+ * @param {{ seeders: number|null }} props.r Release.
+ */
 function Seeds ({ r }) {
   if (r.seeders === null || r.seeders === undefined) return <span className="faint">?</span>
   return <span className={r.seeders === 0 ? 'dead' : 'seed'}>{r.seeders}</span>
 }
 
-/** Arguments du classement (clés renvoyées par le main) */
+/**
+ * Text of a ranking argument.
+ *
+ * @param {(key: string, vars?: object) => string} t Translation function.
+ * @param {{ key: string, vars?: object }} r Argument (translation key sent by the main process).
+ * @returns {string} Translated text.
+ */
 function reasonText (t, r) {
   if (r.key === 'reason.screenFit') return t(r.key, { res: RES_LABEL(r.vars?.res) })
   return t(r.key, r.vars)
 }
 
+/**
+ * Ranked releases, with download and watch party buttons.
+ *
+ * @param {object} props
+ * @param {{ best: object|null, results: object[], hidden: object[] }} props.data Ranked releases.
+ * @param {(release: object) => void} props.onDownload Starts a download.
+ * @param {(release: object) => void} [props.onParty] Starts a watch party with this release.
+ * @param {string|null} [props.busyId] Id of the release being handled.
+ */
 export default function ReleaseList ({ data, onDownload, onParty, busyId }) {
   const t = useT()
   const [showHidden, setShowHidden] = useState(false)

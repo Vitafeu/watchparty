@@ -1,3 +1,8 @@
+/**
+ * @file Root component: onboarding on first launch, otherwise the sidebar, the current
+ * page, the player bar and the notifications.
+ */
+
 import { useStore } from './lib/store.jsx'
 import { useRouter } from './lib/router.jsx'
 import Sidebar from './components/Sidebar.jsx'
@@ -12,8 +17,10 @@ import Downloads from './pages/Downloads.jsx'
 import Party from './pages/Party.jsx'
 import Settings from './pages/Settings.jsx'
 
+// Route name -> page component
 const PAGES = { home: Home, search: Search, movie: Movie, library: Library, downloads: Downloads, party: Party, settings: Settings }
 
+/** Notifications stacked in a corner (they disappear by themselves). */
 function Toasts () {
   const { toasts } = useStore()
   return (
@@ -28,6 +35,7 @@ function Toasts () {
   )
 }
 
+/** Application shell. */
 export default function App () {
   const { settings, lang } = useStore()
   const { route } = useRouter()
@@ -47,7 +55,7 @@ export default function App () {
     <div className="app">
       <Sidebar />
       <main className="main">
-        {/* la clé force un nouvel état quand on change de film ou de langue */}
+        {/* The key forces a fresh state when the movie or the language changes */}
         <Page key={lang + route.name + JSON.stringify(route.params)} {...route.params} />
       </main>
       <PlayerBar />

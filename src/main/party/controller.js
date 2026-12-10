@@ -1,8 +1,10 @@
-// Watchparty : room P2P + synchro de lecture + torrent partagé.
-// Logique reprise de l'ancien main.js, regroupée ici. Nouveautés :
-// - le host partage aussi les métadonnées du film (titre, affiche...) : elles sont
-//   enregistrées dans la librairie de chaque membre
-// - une party peut partir d'un film déjà téléchargé (on partage son .torrent sauvegardé)
+/**
+ * @file Watch party: P2P room, playback sync and shared torrent.
+ *
+ * - The host also shares the movie's metadata (title, poster...), which is saved in the
+ *   library of every member.
+ * - A party can start from a movie already downloaded (its saved .torrent is shared).
+ */
 
 import { EventEmitter } from 'node:events'
 import { Room } from './room.js'
@@ -14,13 +16,18 @@ import { infoHashFromMagnet, sanitizeMagnet } from '../sources/magnet.js'
 import { parseRelease } from '../media/release.js'
 import { t } from '../i18n.js'
 
+// Download phases a member can report
 const PHASES = new Set(['idle', 'metadata', 'downloading', 'done'])
 const HASH_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/i
-const MAX_CHAT = 200
+const MAX_CHAT = 200 // chat lines kept
 
-
+/** @returns {{ guestControl: boolean, autoLaunch: boolean }} Room options of a new room. */
 const defaultOptions = () => ({ guestControl: true, autoLaunch: true })
 
+/**
+ * @param {number} s Position in seconds.
+ * @returns {string} `m:ss` or `h:mm:ss`.
+ */
 function fmtTime (s) {
   s = Math.max(0, Math.floor(s || 0))
   const h = Math.floor(s / 3600)
@@ -29,19 +36,46 @@ function fmtTime (s) {
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0')
 }
 
+/**
+ * Checks a `torrent` message: a magnet link or a base64 .torrent, and an optional info hash.
+ *
+ * @param {object} m Message.
+ * @returns {boolean} True if it is well-formed.
+ */
 function validSource (m) {
   const hasMagnet = typeof m.magnet === 'string' && m.magnet.startsWith('magnet:?') && m.magnet.length < 8192
-  const hasFile = typeof m.file === 'string' && m.file.length < 7_000_000 // base64 d'un .torrent < 5 Mo
+  const hasFile = typeof m.file === 'string' && m.file.length < 7_000_000 // base64 of a .torrent < 5 MB
   const ihOk = m.ih === undefined || m.ih === null || (typeof m.ih === 'string' && HASH_RE.test(m.ih))
   return (hasMagnet || hasFile) && ihOk
 }
 
+/**
+ * @param {*} p Port announced by a member.
+ * @returns {boolean} True for a valid TCP port.
+ */
 const validPort = (p) => Number.isInteger(p) && p > 0 && p < 65536
+/**
+ * @param {object} m `prog` message.
+ * @returns {boolean} True if the info hash, phase and progress are valid.
+ */
 const validProg = (m) =>
   (m.ih === null || (typeof m.ih === 'string' && HASH_RE.test(m.ih))) && PHASES.has(m.phase) && Number.isFinite(m.progress)
+/**
+ * @param {string} ip IPv4 or IPv6 address.
+ * @param {number} port Port.
+ * @returns {string} "ip:port", with IPv6 in brackets.
+ */
 const formatAddr = (ip, port) => (ip.includes(':') ? `[${ip}]:${port}` : `${ip}:${port}`)
 
+/**
+ * Watch party logic, shared by the host and the guests.
+ *
+ * @fires PartyController#state With {@link PartyController#snapshot} whenever it changes.
+ */
 export class PartyController extends EventEmitter {
+  /**
+   * @param {{ settings: object, library: object, downloads: object, sources: object, player: object }} deps Services.
+   */
   constructor ({ settings, library, downloads, sources, player }) {
     super()
     this.settings = settings
@@ -60,10 +94,10 @@ export class PartyController extends EventEmitter {
     this.#reset()
 
     this.torrents.on('update', (u) => this.#onTorrentUpdate(u))
-    this.torrents.on('ready-info', (info) => this.#onReadyInfo(info).catch((e) => console.log('[party] librairie', e.message)))
+    this.torrents.on('ready-info', (info) => this.#onReadyInfo(info).catch((e) => console.log('[party] library', e.message)))
     this.torrents.on('net', () => this.#push())
     this.torrents.on('error', (e) => this.#error(e))
-    // torrent refusé (fichiers existants, nom caché, pas de vidéo) : on n'en télécharge rien
+    // Torrent refused (existing files, hidden name, no video): nothing is downloaded
     this.torrents.on('rejected', () => {
       this.torrents.stop().catch(() => {})
       this.readyPath = null
@@ -75,8 +109,9 @@ export class PartyController extends EventEmitter {
     this.player.on('close', () => this.#setWatching(false))
   }
 
+  /** Resets the state of the room (after leaving, or before joining). */
   #reset () {
-    this.currentSource = null // message { t: 'torrent', ... } en cours
+    this.currentSource = null // current { t: 'torrent', ... } message
     this.readyPath = null
     this.options = defaultOptions()
     this.lastPeers = []
@@ -95,17 +130,23 @@ export class PartyController extends EventEmitter {
     this.error = null
   }
 
+  /** @returns {boolean} True while in a room. */
   get active () {
     return !!this.room
   }
 
-  /** Le film de la party (pour bloquer une lecture solo d'un autre film pendant une party) */
+  /** @returns {string|null} Info hash of the party's movie (to block solo playback of another movie). */
   get infoHash () {
     return this.myState.ih
   }
 
-  // ---------- état envoyé à l'interface ----------
+  // ---------- State sent to the interface ----------
 
+  /**
+   * State of the party for the interface.
+   *
+   * @returns {object} Room, members, progress summary, options, chat and error.
+   */
   snapshot () {
     const room = this.room
     return {
@@ -125,6 +166,7 @@ export class PartyController extends EventEmitter {
     }
   }
 
+  /** Sends the state to the interface, at most every 120 ms. */
   #push () {
     if (this.pushTimer) return
     this.pushTimer = setTimeout(() => {
@@ -133,17 +175,29 @@ export class PartyController extends EventEmitter {
     }, 120)
   }
 
+  /**
+   * Shows an error in the party page.
+   *
+   * @param {Error|string} msg Error.
+   */
   #error (msg) {
     this.error = typeof msg === 'string' ? msg : msg?.message ?? String(msg)
     this.#push()
   }
 
+  /**
+   * Adds a line to the chat (the last 200 are kept).
+   *
+   * @param {string} from Author (`•` for system lines).
+   * @param {string} text Message.
+   */
   #say (from, text) {
     this.chat.push({ from, text, at: Date.now() })
     if (this.chat.length > MAX_CHAT) this.chat.shift()
     this.#push()
   }
 
+  /** @returns {object[]} Members with their download phase, progress and watching state. */
   #members () {
     if (!this.room) return []
     return this.lastPeers.map((p) => {
@@ -161,20 +215,29 @@ export class PartyController extends EventEmitter {
     })
   }
 
-  // ---------- verrouillage invités ----------
+  // ---------- Guest lock ----------
 
+  /** Locks the player controls of a guest when the host keeps control. */
   #applyLock () {
     const locked = !!this.room && !this.room.host && !this.options.guestControl
     this.player.setInputLocked(locked)
     this.sync?.setLocked(locked)
   }
 
+  /**
+   * @param {{ guestControl?: boolean, autoLaunch?: boolean }} o Room options (from the host).
+   */
   #setOptionsLocal (o) {
     this.options = { guestControl: o.guestControl !== false, autoLaunch: o.autoLaunch !== false }
     this.#applyLock()
     this.#push()
   }
 
+  /**
+   * Records whether we are watching, and tells the others.
+   *
+   * @param {boolean} val True when mpv is open on the movie.
+   */
   #setWatching (val) {
     const next = !!val
     if (next === this.myWatching) return
@@ -183,12 +246,18 @@ export class PartyController extends EventEmitter {
     this.#push()
   }
 
-  // ---------- progression partagée ----------
+  // ---------- Shared progress ----------
 
+  /** @returns {object} `prog` message with our download state. */
   #progMsg () {
     return { t: 'prog', ih: this.myState.ih, phase: this.myState.phase, progress: this.myState.progress }
   }
 
+  /**
+   * Sends our progress to the room, at most once per second unless the phase changed.
+   *
+   * @param {boolean} [force=false] Send even if nothing changed.
+   */
   #broadcastProgress (force = false) {
     if (!this.room) return
     const now = Date.now()
@@ -198,8 +267,10 @@ export class PartyController extends EventEmitter {
     this.room.broadcast(this.#progMsg())
   }
 
-  // Tout le monde a-t-il fini ? Si oui on coupe le réseau torrent ; si quelqu'un
-  // arrive après coup, on le rouvre en mode privé (membres de la room uniquement).
+  /**
+   * Has everyone finished? If so, the torrent network is cut; if someone arrives later,
+   * it is reopened in private mode (room members only).
+   */
   #evaluate () {
     if (!this.room) return
     const others = this.lastPeers.filter((p) => p.id !== this.room.myId)
@@ -216,6 +287,7 @@ export class PartyController extends EventEmitter {
     this.#push()
   }
 
+  /** Moves the torrent network towards the desired state, one step at a time. */
   async #runNet () {
     if (this.netRunning) return
     this.netRunning = true
@@ -224,7 +296,7 @@ export class PartyController extends EventEmitter {
         const target = this.desiredNet
         if (target === 'offline') await this.torrents.closeNetwork()
         else await this.torrents.reopenForSeeding()
-        if (this.torrents.netState !== target) break // anti-boucle
+        if (this.torrents.netState !== target) break // no endless loop
       }
     } catch (e) {
       this.#error(e)
@@ -233,6 +305,9 @@ export class PartyController extends EventEmitter {
     }
   }
 
+  /**
+   * @param {object} u Progress from the party torrent.
+   */
   #onTorrentUpdate (u) {
     this.readyPath = u.phase === 'done' ? u.path : null
     this.myState = {
@@ -251,7 +326,11 @@ export class PartyController extends EventEmitter {
     this.#evaluate()
   }
 
-  // le torrent est prêt : on l'inscrit dans la librairie avec les infos du host
+  /**
+   * The torrent is ready: it is added to the library with the host's information.
+   *
+   * @param {object} info File details from the party torrent.
+   */
   async #onReadyInfo ({ infoHash, dir, rootName, files, filePath, fileSize, torrentFile }) {
     const prev = this.library.get(infoHash)
     const src = this.currentSource
@@ -269,8 +348,16 @@ export class PartyController extends EventEmitter {
     if (torrentFile) await this.library.saveTorrentFile(infoHash, torrentFile)
   }
 
-  // ---------- room ----------
+  // ---------- Room ----------
 
+  /**
+   * Leaves any current room, then joins a new one.
+   *
+   * @param {string} code Canonical room code.
+   * @param {string} name Nickname.
+   * @param {boolean} host True for the host.
+   * @param {object} [keyPair] Host key pair.
+   */
   async #start (code, name, host, keyPair) {
     await this.leave()
     this.code = code
@@ -302,12 +389,19 @@ export class PartyController extends EventEmitter {
     this.#push()
   }
 
+  /**
+   * Handles a message from a member. Only the host's `options`, `launch` and `torrent`
+   * messages are accepted.
+   *
+   * @param {object} peer Member (with `host` set from its authenticated key).
+   * @param {object} m Message.
+   */
   #onMessage (peer, m) {
     const room = this.room
     if (!room) return
 
     if (m.t === 'ps') {
-      // si le host interdit le contrôle aux invités, seules ses commandes comptent
+      // If the host forbids guest control, only its commands count
       if (!this.options.guestControl && !peer.host) return
       this.sync.onMessage(peer, m)
       return
@@ -346,14 +440,20 @@ export class PartyController extends EventEmitter {
         }
         break
       case 'torrent':
-        // un torrent n'est accepté que s'il vient du host
+        // A torrent is accepted only from the host
         if (peer.host && validSource(m)) this.#applySource(m).catch((e) => this.#error(e))
         break
     }
   }
 
-  // ---------- torrent partagé ----------
+  // ---------- Shared torrent ----------
 
+  /**
+   * Starts the movie announced by a `torrent` message (ours or the host's).
+   *
+   * @param {object} msg `torrent` message.
+   * @throws {Error} If the magnet link is invalid or the torrent cannot start.
+   */
   async #applySource (msg) {
     const meta = msg.meta ? cleanMeta(msg.meta) : null
     const magnet = msg.magnet ? sanitizeMagnet(msg.magnet) : undefined
@@ -376,7 +476,7 @@ export class PartyController extends EventEmitter {
     this.#broadcastProgress(true)
     this.#evaluate()
 
-    // déjà dans la librairie ? on vérifie les fichiers existants au lieu de retélécharger
+    // Already in the library? The existing files are checked instead of downloading again
     const known = clean.ih ? this.library.get(clean.ih) : null
     if (clean.ih) await this.downloads.detach(clean.ih)
     const dir = known?.dir ?? this.settings.get().downloadDir
@@ -393,24 +493,36 @@ export class PartyController extends EventEmitter {
     }
   }
 
+  /**
+   * Host only: starts the movie locally, then announces it to the room.
+   *
+   * @param {object} msg `torrent` message.
+   */
   async #share (msg) {
     if (!this.room?.host || !validSource(msg)) throw new Error(t('err.hostOnly'))
-    await this.#applySource(msg) // si le torrent est invalide, on ne diffuse rien
+    await this.#applySource(msg) // if the torrent is invalid, nothing is broadcast
     this.room.broadcast(this.currentSource)
   }
 
-  // ---------- actions publiques ----------
+  // ---------- Public actions ----------
 
+  /**
+   * @param {string} [name] Nickname typed by the user.
+   * @returns {string} The nickname, the saved one, or "Guest".
+   */
   nickname (name) {
     const n = String(name ?? '').trim().slice(0, 24) || this.settings.get().party.nickname || t('party.guest')
     return n
   }
 
   /**
-   * Crée une room. from :
-   * - { type: 'result', resultId, movie } : un résultat de recherche (pas encore téléchargé)
-   * - { type: 'library', infoHash }       : un film de la librairie
-   * - null                                : room vide, film choisi ensuite
+   * Creates a room.
+   *
+   * @param {{ name?: string, from?: object|null }} [opts] Nickname and starting movie:
+   *   - `{ type: 'result', resultId, movie }`: a search result (not downloaded yet);
+   *   - `{ type: 'library', infoHash }`: a movie of the library;
+   *   - `null`: empty room, movie chosen later.
+   * @returns {Promise<string>} Formatted room code.
    */
   async create ({ name, from } = {}) {
     const { code, keyPair } = Room.createHost()
@@ -419,13 +531,20 @@ export class PartyController extends EventEmitter {
       try {
         await this.shareFrom(from)
       } catch (e) {
-        await this.leave() // pas de room à moitié créée
+        await this.leave() // no half-created room
         throw e
       }
     }
     return formatCode(code)
   }
 
+  /**
+   * Joins a room.
+   *
+   * @param {{ code: string, name?: string }} opts Code typed by the user and nickname.
+   * @returns {Promise<string>} Formatted room code.
+   * @throws {Error} If the code is invalid.
+   */
   async join ({ code, name }) {
     const c = normalizeCode(code)
     if (!c) throw new Error(t('err.invalidCode'))
@@ -433,6 +552,13 @@ export class PartyController extends EventEmitter {
     return formatCode(c)
   }
 
+  /**
+   * Host only: shares a movie with the room.
+   *
+   * @param {object} from `{ type: 'result'|'library'|'magnet'|'file', ... }`.
+   * @returns {Promise<void>}
+   * @throws {Error} If we are not the host or the source is invalid.
+   */
   async shareFrom (from) {
     if (!this.room?.host) throw new Error(t('err.hostOnly'))
     if (from?.type === 'result') {
@@ -456,7 +582,7 @@ export class PartyController extends EventEmitter {
       return this.#share({
         t: 'torrent',
         ih: item.infoHash,
-        // le .torrent sauvegardé évite aux invités d'aller chercher les métadonnées sur la DHT
+        // The saved .torrent saves the guests from fetching the metadata on the DHT
         file: torrent ? torrent.toString('base64') : undefined,
         magnet: torrent ? undefined : item.magnet,
         meta: item.meta,
@@ -472,6 +598,12 @@ export class PartyController extends EventEmitter {
     throw new Error(t('err.invalidSource'))
   }
 
+  /**
+   * Host only: changes the room options and tells the guests.
+   *
+   * @param {{ guestControl?: boolean, autoLaunch?: boolean }} o Options.
+   * @returns {object} Current options.
+   */
   setOptions (o) {
     if (!this.room?.host || !o || typeof o !== 'object') return this.options
     this.#setOptionsLocal(o)
@@ -479,12 +611,23 @@ export class PartyController extends EventEmitter {
     return this.options
   }
 
+  /**
+   * Sends a chat message.
+   *
+   * @param {string} text Message (500 characters max).
+   */
   chatSend (text) {
     const msg = String(text ?? '').trim().slice(0, 500)
     if (!msg || !this.room) return
     this.room.chat(msg)
   }
 
+  /**
+   * Opens the movie in mpv once everyone has it; the host also launches it for the guests
+   * when auto-launch is on.
+   *
+   * @throws {Error} If not everyone has finished downloading.
+   */
   async watch () {
     if (!this.readyPath) return
     if (!this.summary.allDone) throw new Error(t('err.notAllDone'))
@@ -493,10 +636,12 @@ export class PartyController extends EventEmitter {
     if (this.room?.host && this.options.autoLaunch) this.room.broadcast({ t: 'launch' })
   }
 
+  /** @returns {boolean} True if we may control playback. */
   canControl () {
     return !!this.room?.host || !!this.options.guestControl
   }
 
+  /** Leaves the room, stops the shared torrent and closes the player. */
   async leave () {
     const had = !!this.room
     await this.room?.leave()

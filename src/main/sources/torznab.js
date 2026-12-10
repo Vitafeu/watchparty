@@ -1,21 +1,38 @@
-// Adaptateur Torznab : Prowlarr, Jackett et la plupart des indexeurs compatibles.
-// C'est le moyen le plus fiable de brancher un site : Prowlarr/Jackett gèrent
-// eux-mêmes les particularités de chaque site.
+/**
+ * @file Torznab adapter: Prowlarr, Jackett and most compatible indexers.
+ *
+ * This is the most reliable way to plug in a site: Prowlarr and Jackett handle the
+ * quirks of each site themselves.
+ */
 
 import { XMLParser } from 'fast-xml-parser'
 import { t } from '../i18n.js'
 
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', parseTagValue: false })
 
+/**
+ * @param {string} base Address of the Torznab endpoint.
+ * @param {Record<string, *>} params Query parameters; empty values are skipped.
+ * @returns {string} Full address.
+ */
 function withParams (base, params) {
   const u = new URL(base)
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, String(v))
   return u.href
 }
 
+/**
+ * @param {*} x Value parsed from XML (missing, single or repeated element).
+ * @returns {Array} Always an array.
+ */
 const asArray = (x) => (x === undefined ? [] : Array.isArray(x) ? x : [x])
 
-/** Le point d'accès répond-il comme un serveur Torznab ? (module pur : on lui donne le XML) */
+/**
+ * Does the endpoint answer like a Torznab server? (pure: takes the XML)
+ *
+ * @param {string} xml Response to `t=caps`.
+ * @returns {boolean} True if it is a Torznab capabilities document.
+ */
 export function isCapsXml (xml) {
   try {
     const doc = parser.parse(xml)
@@ -25,11 +42,24 @@ export function isCapsXml (xml) {
   }
 }
 
+/**
+ * @param {string} url Torznab endpoint.
+ * @param {string} [apiKey] API key.
+ * @returns {string} Address of the capabilities request.
+ */
 export function capsUrl (url, apiKey) {
   return withParams(url, { t: 'caps', apikey: apiKey })
 }
 
-/** URL de recherche : par identifiant IMDb si on l'a (plus précis), sinon par texte */
+/**
+ * Search address: by IMDb id when known (more precise), otherwise by text.
+ * Restricted to the movies category (2000).
+ *
+ * @param {string} url Torznab endpoint.
+ * @param {string} [apiKey] API key.
+ * @param {{ query?: string, imdbId?: string|null }} search Text or IMDb id (`tt1234567`).
+ * @returns {string} Search address.
+ */
 export function searchUrl (url, apiKey, { query, imdbId }) {
   if (imdbId) {
     return withParams(url, { t: 'movie', imdbid: imdbId.replace(/^tt/, ''), apikey: apiKey, cat: 2000 })
@@ -37,7 +67,13 @@ export function searchUrl (url, apiKey, { query, imdbId }) {
   return withParams(url, { t: 'search', q: query, apikey: apiKey, cat: 2000 })
 }
 
-/** Transforme une réponse Torznab en résultats standard */
+/**
+ * Converts a Torznab response into standard results.
+ *
+ * @param {string} xml Torznab RSS response.
+ * @returns {Array<{ name: string, magnet: string|null, torrentUrl: string|null, detailUrl: string|null, seeders: number|null, leechers: number|null, size: number, infoHash: string|null }>} Results with a link.
+ * @throws {Error} If the server returned a Torznab error.
+ */
 export function parseResults (xml) {
   const doc = parser.parse(xml)
   if (doc?.error) throw new Error(doc.error['@_description'] || t('err.torznab'))

@@ -1,9 +1,16 @@
-// Recherche des releases d'un film sur les sources, puis classement.
+/**
+ * @file Searches the sources for the releases of a movie, then ranks them.
+ */
 
 import { screen } from 'electron'
 import { rankReleases } from './media/rank.js'
 
-/** Résolution physique de l'écran où se trouve la fenêtre */
+/**
+ * Physical resolution of the screen the window is on.
+ *
+ * @param {Electron.BrowserWindow|null} win Main window; the primary display is used without one.
+ * @returns {{ width: number, height: number }} Size in physical pixels (scale factor applied).
+ */
 export function currentScreen (win) {
   const d = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay()
   return {
@@ -12,6 +19,12 @@ export function currentScreen (win) {
   }
 }
 
+/**
+ * Merges several result lists, keeping the best-seeded copy of each release.
+ *
+ * @param {Array<Array<object>>} lists Results of each search.
+ * @returns {Array<object>} Unique releases (by info hash, or by name when there is none).
+ */
 function dedupe (lists) {
   const seen = new Map()
   for (const r of lists.flat()) {
@@ -23,8 +36,12 @@ function dedupe (lists) {
 }
 
 /**
- * Toutes les releases d'un film : on cherche par titre original et par titre traduit
- * (les sites francophones nomment souvent les films en français).
+ * Finds every release of a movie, searching by original title and by translated title
+ * (sites in other languages often name movies in their own language).
+ *
+ * @param {{ sources: import('./sources/manager.js').SourceManager, settings: import('./services/settings.js').Settings, win: Electron.BrowserWindow|null }} ctx Services.
+ * @param {{ title: string, originalTitle: string, year: number|null, imdbId: string|null }} movie Movie to look for.
+ * @returns {Promise<object>} Ranked releases, plus `errors` (one per failing source) and `noSources`.
  */
 export async function releasesForMovie ({ sources, settings, win }, movie) {
   const queries = new Set()
@@ -44,7 +61,13 @@ export async function releasesForMovie ({ sources, settings, win }, movie) {
   return { ...ranked, errors, noSources }
 }
 
-/** Recherche libre (sans fiche film) */
+/**
+ * Free-text search, without a movie page.
+ *
+ * @param {{ sources: object, settings: object, win: Electron.BrowserWindow|null }} ctx Services.
+ * @param {string} query Text typed by the user.
+ * @returns {Promise<object>} Ranked releases, plus `errors` and `noSources`.
+ */
 export async function releasesForQuery ({ sources, settings, win }, query) {
   const run = await sources.search({ query })
   const ranked = rankReleases(run.results, { movie: null, screen: currentScreen(win), prefs: settings.get().prefs })

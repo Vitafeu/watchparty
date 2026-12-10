@@ -1,11 +1,22 @@
-// Ajout (avec détection automatique) et gestion des sources de films
+/**
+ * @file Adding sources (with automatic detection) and managing them.
+ */
+
 import { useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { Spinner } from './ui.jsx'
 import { IconGlobe, IconLink, IconPlus, IconTrash, IconCheck, IconRefresh, IconSearch } from './Icons.jsx'
 
+// Detection failures that have a dedicated tip
 const TIP_REASONS = ['challenge', 'network', 'blocked', 'noresults']
 
+/**
+ * Explains why a detection failed, with the attempts made and a tip.
+ *
+ * @param {object} props
+ * @param {object} props.error Detection result with `ok: false` (`reason`, `message`, `tried`).
+ * @param {() => void} props.onOpenSite Opens the site so the user can pass an anti-bot check.
+ */
 function DetectError ({ error, onOpenSite }) {
   const { t } = useStore()
   return (
@@ -35,6 +46,12 @@ function DetectError ({ error, onOpenSite }) {
   )
 }
 
+/**
+ * Form to add a site or a Torznab endpoint: detection, preview, then saving.
+ *
+ * @param {object} props
+ * @param {() => void} [props.onAdded] Called once the source is saved.
+ */
 function AddSource ({ onAdded }) {
   const { api, setSettings, t } = useStore()
   const [input, setInput] = useState('')
@@ -60,7 +77,7 @@ function AddSource ({ onAdded }) {
     }
   }
 
-  // l'utilisateur passe la vérification dans une vraie fenêtre, puis on relance
+  // The user passes the check in a real window, then detection runs again
   const openSite = async () => {
     try {
       await api.sources.openSite(input)
@@ -132,7 +149,7 @@ function AddSource ({ onAdded }) {
   )
 }
 
-// Connexion à Prowlarr : automatique si Prowlarr est installé sur ce PC
+/** Prowlarr connection: automatic if Prowlarr is installed on this computer, manual otherwise. */
 function ProwlarrCard () {
   const { api, settings, setSettings, toast, t } = useStore()
   const existing = settings.sources.find((s) => s.type === 'prowlarr')
@@ -199,6 +216,7 @@ function ProwlarrCard () {
   )
 }
 
+/** Prowlarr card, saved sources (test, enable, remove) and the form to add one. */
 export default function SourceEditor () {
   const { api, settings, setSettings, toast, t } = useStore()
   const [testing, setTesting] = useState(null)

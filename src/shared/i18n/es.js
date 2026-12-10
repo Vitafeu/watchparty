@@ -1,4 +1,4 @@
-// Español
+/** @file Spanish dictionary. */
 export default {
   'common.add': 'Añadir',
   'common.back': 'Volver',

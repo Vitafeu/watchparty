@@ -1,5 +1,9 @@
-// Point d'entrée du processus principal : crée les services, les relie entre eux
-// et à l'interface. La logique métier vit dans les modules importés.
+/**
+ * @file Entry point of the main process.
+ *
+ * Creates the services and wires them together and to the interface.
+ * The business logic lives in the imported modules.
+ */
 
 import { app, BrowserWindow } from 'electron'
 import { Settings } from './services/settings.js'
@@ -14,21 +18,20 @@ import { createMainWindow } from './window.js'
 import { registerIpc } from './ipc.js'
 import { t, setLanguage } from './i18n.js'
 
-// une seule instance : les ports torrent et le socket mpv ne se partagent pas
+// Single instance: the torrent ports and the mpv socket cannot be shared
 if (!app.requestSingleInstanceLock()) app.quit()
 
-// Toutes les pages et les processus auxiliaires tournent dans le bac à sable de Chromium
-// (sauf si on le désactive explicitement avec --no-sandbox, ex. conteneur lancé en root)
+// Every page and helper process runs in the Chromium sandbox
+// (unless explicitly disabled with --no-sandbox, e.g. in a container running as root)
 if (!app.commandLine.hasSwitch('no-sandbox')) app.enableSandbox()
 
-// Règles communes à toutes les pages : pas de nouvelle fenêtre, pas de <webview>,
-// et uniquement du http(s) pour les fenêtres des sources (pas de file://, ni de
-// protocoles qui lanceraient une autre application)
+// Rules shared by every page: no new window, no <webview>, and only http(s) for the
+// source windows (no file://, and no protocol that would launch another application)
 app.on('web-contents-created', (_e, contents) => {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
   contents.on('will-attach-webview', (e) => e.preventDefault())
   const httpOnly = (e, url) => {
-    if (contents === win?.webContents) return // la fenêtre principale a ses propres règles
+    if (contents === win?.webContents) return // the main window has its own rules
     if (!/^https?:\/\//i.test(url)) e.preventDefault()
   }
   contents.on('will-navigate', httpOnly)
@@ -38,6 +41,12 @@ app.on('web-contents-created', (_e, contents) => {
 let win = null
 const getWin = () => win
 
+/**
+ * Sends an event to the interface, if the window is still open.
+ *
+ * @param {string} channel Event name (see `EVENTS` in the preload script).
+ * @param {*} data Payload.
+ */
 function send (channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data)
 }
@@ -60,7 +69,7 @@ app.whenReady().then(async () => {
   const player = new MpvPlayer()
   const party = new PartyController({ settings, library, downloads, sources, player })
 
-  // --- événements vers l'interface ---
+  // --- Events sent to the interface ---
   settings.on('change', () => send('settings', settings.publicView()))
   library.on('change', () => send('library', library.list()))
   downloads.on('change', () => send('downloads', downloads.snapshot()))

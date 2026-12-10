@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Compile mpv (ffmpeg, libass, libplacebo statiques) dans un conteneur Debian,
-# puis dépose mpv et ses bibliothèques dans vendor/mpv-linux/
+# Builds mpv (static ffmpeg, libass, libplacebo) in a Debian container,
+# then puts mpv and its libraries in vendor/mpv-linux/
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -16,5 +16,5 @@ podman run --rm \
   bash /build.sh
 
 echo
-echo "✔ mpv prêt dans vendor/mpv-linux/"
-echo "  Étape suivante : node scripts/check-vendor.mjs linux --update"
+echo "✔ mpv ready in vendor/mpv-linux/"
+echo "  Next step: node scripts/check-vendor.mjs linux --update"

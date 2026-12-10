@@ -1,3 +1,6 @@
+/* Global styles of the interface: dark theme, layout and every component. */
+
+/* ---------- Theme ---------- */
 :root {
   --bg: #0a0b10;
   --bg-2: #0e1017;
@@ -41,7 +44,7 @@ img { display: block; }
 ::-webkit-scrollbar-thumb { background: #262a38; border-radius: 10px; border: 2px solid var(--bg); }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* ---------- squelette ---------- */
+/* ---------- Layout ---------- */
 .app { display: grid; grid-template-columns: var(--sidebar) 1fr; height: 100%; }
 .main { position: relative; overflow-y: auto; overflow-x: hidden; }
 .page { padding: 28px 36px 120px; max-width: 1500px; margin: 0 auto; }
@@ -51,7 +54,7 @@ img { display: block; }
 .section { margin-top: 34px; }
 .section-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
 
-/* ---------- barre latérale ---------- */
+/* ---------- Sidebar ---------- */
 .sidebar {
   background: linear-gradient(180deg, #0d0f16, #0a0b10);
   border-right: 1px solid var(--border);
@@ -83,7 +86,7 @@ img { display: block; }
 .party-mini b { display: block; font-size: 13px; }
 .party-mini span { color: var(--muted); font-size: 12px; }
 
-/* ---------- boutons & champs ---------- */
+/* ---------- Buttons & fields ---------- */
 .btn {
   appearance: none; border: 1px solid transparent; border-radius: var(--radius-sm);
   padding: 9px 15px; font: inherit; font-weight: 650; color: var(--text);
@@ -130,7 +133,7 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .search-box svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--faint); }
 .search-box .input { padding: 13px 14px 13px 44px; font-size: 15px; border-radius: 12px; }
 
-/* interrupteur */
+/* Switch */
 .toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; cursor: pointer; }
 .toggle + .toggle { border-top: 1px solid var(--border); }
 .toggle .t-text b { display: block; font-weight: 600; }
@@ -143,14 +146,14 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .switch input:checked + i::after { transform: translateX(17px); }
 .switch input:focus-visible + i { outline: 2px solid var(--accent-2); outline-offset: 2px; }
 
-/* cartes */
+/* Cards */
 .card {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent), var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius); padding: 18px;
 }
 .card-title { font-size: 12px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
-/* pastilles */
+/* Pills */
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 650; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
 .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .pill.ok { color: var(--ok); }
@@ -167,7 +170,7 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .alert.info { background: rgba(60, 200, 244, 0.08); border-color: rgba(60, 200, 244, 0.25); color: #bae6fd; }
 .alert.warn { background: rgba(251, 191, 36, 0.08); border-color: rgba(251, 191, 36, 0.28); color: #fde68a; }
 
-/* barres de progression */
+/* Progress bars */
 .bar { height: 7px; border-radius: 999px; background: #0c0e14; border: 1px solid #1c2030; overflow: hidden; }
 .bar > i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 0.5s ease; }
 .bar.ok > i { background: linear-gradient(90deg, #10b981, var(--ok)); }
@@ -184,7 +187,7 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .empty b { color: var(--text); font-size: 15px; }
 .loading { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 60px 0; color: var(--muted); }
 
-/* ---------- affiches ---------- */
+/* ---------- Posters ---------- */
 .poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 22px 18px; }
 .poster { position: relative; cursor: pointer; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; width: 100%; }
 .poster .img { position: relative; aspect-ratio: 2 / 3; border-radius: 12px; overflow: hidden; background: var(--surface-2); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35); transition: transform 0.2s, box-shadow 0.2s; }
@@ -207,7 +210,7 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .rowx-nav.r { right: -14px; }
 .rowx-nav svg { width: 18px; height: 18px; }
 
-/* ---------- accueil ---------- */
+/* ---------- Home ---------- */
 .hero { position: relative; border-radius: 20px; overflow: hidden; min-height: 340px; display: flex; align-items: flex-end; background: var(--surface); }
 .hero-bg { position: absolute; inset: 0; background-size: cover; background-position: center 25%; }
 .hero-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10, 11, 16, 0.96) 0%, rgba(10, 11, 16, 0.75) 42%, rgba(10, 11, 16, 0.15) 100%), linear-gradient(0deg, rgba(10, 11, 16, 0.9), transparent 55%); }
@@ -216,7 +219,7 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .hero h1 { font-size: 38px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; }
 .hero p { color: #c3c8d6; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 
-/* ---------- fiche film ---------- */
+/* ---------- Movie page ---------- */
 .backdrop { position: absolute; left: 0; right: 0; top: 0; height: 520px; background-size: cover; background-position: center 20%; opacity: 0.38; mask-image: linear-gradient(180deg, #000 30%, transparent); pointer-events: none; }
 .movie-head { position: relative; display: grid; grid-template-columns: 230px 1fr; gap: 32px; align-items: end; padding-top: 70px; }
 .movie-head .poster-lg { aspect-ratio: 2 / 3; border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); background: var(--surface-2); }
@@ -233,7 +236,7 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .cast-item .ph img { width: 100%; height: 100%; object-fit: cover; }
 .cast-item b { display: block; font-weight: 650; }
 
-/* ---------- releases ---------- */
+/* ---------- Releases ---------- */
 .best {
   position: relative; border-radius: var(--radius); padding: 20px; margin-bottom: 16px;
   background: linear-gradient(135deg, rgba(139, 123, 255, 0.14), rgba(60, 200, 244, 0.06)), var(--surface);
@@ -260,12 +263,12 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .dead { color: var(--err); }
 .rel-actions { display: flex; gap: 6px; justify-content: flex-end; }
 
-/* ---------- onglets ---------- */
+/* ---------- Tabs ---------- */
 .tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
 .tab { border: 0; background: none; font: inherit; color: var(--muted); font-weight: 650; padding: 7px 14px; border-radius: 9px; cursor: pointer; }
 .tab.active { background: var(--surface-3); color: var(--text); }
 
-/* ---------- liste de téléchargements ---------- */
+/* ---------- Download list ---------- */
 .dl { display: grid; grid-template-columns: 54px 1fr auto; gap: 16px; align-items: center; padding: 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); }
 .dl + .dl { margin-top: 10px; }
 .dl .thumb { width: 54px; aspect-ratio: 2 / 3; border-radius: 8px; overflow: hidden; background: var(--surface-2); }
@@ -273,7 +276,7 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .dl-title { font-weight: 650; }
 .dl-stats { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; margin-top: 7px; font-variant-numeric: tabular-nums; }
 
-/* ---------- watchparty ---------- */
+/* ---------- Watch party ---------- */
 .party-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; }
 .party-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .code-chip { display: inline-flex; align-items: center; gap: 10px; padding: 7px 13px; border-radius: 10px; border: 1px dashed #3a4156; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
@@ -299,13 +302,13 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .lobby-cards .card { padding: 24px; display: flex; flex-direction: column; gap: 14px; }
 .lobby-cards h3 { font-size: 18px; }
 
-/* ---------- barre du lecteur ---------- */
+/* ---------- Player bar ---------- */
 .playerbar { position: fixed; left: calc(var(--sidebar) + 24px); right: 24px; bottom: 18px; z-index: 20; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 16px; background: rgba(19, 21, 29, 0.92); backdrop-filter: blur(14px); border: 1px solid var(--border-strong); box-shadow: var(--shadow); }
 .playerbar .bar { flex: 1; }
 .playerbar .time { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 110px; text-align: right; }
 .round { width: 38px; height: 38px; padding: 0; border-radius: 50%; }
 
-/* ---------- toasts & modale ---------- */
+/* ---------- Toasts & dialog ---------- */
 .toasts { position: fixed; right: 22px; top: 18px; z-index: 50; display: flex; flex-direction: column; gap: 10px; width: 340px; }
 .toast { padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: 13.5px; animation: pop 0.25s ease; display: flex; gap: 10px; align-items: flex-start; }
 .toast.ok { border-color: rgba(52, 211, 153, 0.4); }
@@ -316,7 +319,7 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .modal { width: 100%; max-width: 540px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 18px; padding: 24px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; }
 .modal h3 { font-size: 18px; }
 
-/* ---------- onboarding ---------- */
+/* ---------- Onboarding ---------- */
 .onb { height: 100%; overflow-y: auto; display: grid; place-items: center; padding: 30px; background: radial-gradient(900px 600px at 10% -10%, rgba(139, 123, 255, 0.2), transparent 60%), radial-gradient(800px 600px at 110% 10%, rgba(60, 200, 244, 0.12), transparent 60%), var(--bg); }
 .onb-card { width: 100%; max-width: 640px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 22px; padding: 34px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 18px; }
 .onb-steps { display: flex; gap: 6px; }
@@ -326,7 +329,7 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
 .onb-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; }
 .legal { font-size: 13px; color: var(--muted); padding: 14px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--border); line-height: 1.6; }
 
-/* ---------- sources ---------- */
+/* ---------- Sources ---------- */
 .src-list { display: flex; flex-direction: column; gap: 10px; }
 .src { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--border); }
 .src-name { font-weight: 650; }
@@ -345,7 +348,7 @@ select.input { appearance: none; padding-right: 34px; background-image: url("dat
   .best { grid-template-columns: 1fr; }
 }
 
-/* ---------- espace disque (librairie) ---------- */
+/* ---------- Disk usage (library) ---------- */
 .storage { display: flex; flex-direction: column; gap: 12px; }
 .storage-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-end; }
 .storage-big { font-size: 22px; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }

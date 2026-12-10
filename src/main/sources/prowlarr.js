@@ -1,7 +1,10 @@
-// Intégration directe avec Prowlarr : détection automatique de l'instance locale
-// (clé API lue dans son fichier de configuration) et recherche globale sur tous
-// les indexeurs configurés dans Prowlarr, en une seule source pour WatchParty.
-// Les indexeurs se gèrent dans l'interface de Prowlarr.
+/**
+ * @file Direct integration with Prowlarr.
+ *
+ * Detects the local instance automatically (API key read from its configuration file)
+ * and searches all the indexers configured in Prowlarr at once, as a single source for
+ * WatchParty. Indexers are managed in Prowlarr's own interface.
+ */
 
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -9,7 +12,11 @@ import path from 'node:path'
 
 export const DEFAULT_URL = 'http://localhost:9696'
 
-/** Emplacements habituels du config.xml de Prowlarr */
+/**
+ * Usual locations of Prowlarr's `config.xml`.
+ *
+ * @returns {string[]} Paths to try, for the current platform.
+ */
 export function configPaths () {
   if (process.platform === 'win32') {
     return [path.join(process.env.ProgramData || 'C:\\ProgramData', 'Prowlarr', 'config.xml')]
@@ -17,17 +24,27 @@ export function configPaths () {
   const home = os.homedir()
   return [
     path.join(home, '.config', 'Prowlarr', 'config.xml'),
-    path.join(home, '.config', 'prowlarr', 'config.xml'), // volume du conteneur (cf. README)
+    path.join(home, '.config', 'prowlarr', 'config.xml'), // container volume (see README)
     '/var/lib/prowlarr/config.xml'
   ]
 }
 
+/**
+ * @param {string} xml XML document.
+ * @param {string} name Element name.
+ * @returns {string} Text of the first such element, or `''`.
+ */
 const tag = (xml, name) => {
   const m = new RegExp(`<${name}>([^<]*)</${name}>`, 'i').exec(xml)
   return m ? m[1].trim() : ''
 }
 
-/** Lit l'adresse et la clé API dans le config.xml de Prowlarr (module pur) */
+/**
+ * Reads the address and API key from Prowlarr's `config.xml` (pure function).
+ *
+ * @param {string} xml Content of `config.xml`.
+ * @returns {{ apiKey: string, url: string }|null} Connection details, or null without a valid key.
+ */
 export function parseConfigXml (xml) {
   const apiKey = tag(xml, 'ApiKey')
   if (!/^[A-Za-z0-9]{16,64}$/.test(apiKey)) return null
@@ -37,7 +54,11 @@ export function parseConfigXml (xml) {
   return { apiKey, url: `http://localhost:${port}${base}` }
 }
 
-/** Cherche une installation locale de Prowlarr */
+/**
+ * Looks for a local Prowlarr installation.
+ *
+ * @returns {Promise<{ apiKey: string, url: string, configPath: string }|null>} First configuration found, or null.
+ */
 export async function findLocalConfig () {
   for (const p of configPaths()) {
     try {
@@ -48,7 +69,13 @@ export async function findLocalConfig () {
   return null
 }
 
-/** Normalise l'adresse saisie : http://localhost:9696 sans slash final */
+/**
+ * Normalizes the address typed by the user, e.g. `http://localhost:9696` without a trailing slash.
+ *
+ * @param {string} [url] Address; the default address when empty.
+ * @returns {string} Base address of the instance.
+ * @throws {TypeError} If the address is invalid.
+ */
 export function normalizeBase (url) {
   let s = String(url ?? '').trim() || DEFAULT_URL
   if (!/^https?:\/\//i.test(s)) s = 'http://' + s
@@ -56,20 +83,30 @@ export function normalizeBase (url) {
   return (u.origin + u.pathname).replace(/\/+$/, '')
 }
 
+/**
+ * @param {Array<number|{ id: number }>} [cats] Categories of a result.
+ * @returns {boolean} True for movies (2000-2999) or indexer-specific categories, or when unknown.
+ */
 const isMovieCat = (cats) =>
   !Array.isArray(cats) || !cats.length || cats.some((c) => {
     const id = typeof c === 'number' ? c : c?.id
-    return id >= 2000 && id < 3000 || id >= 100000 // catégories propres aux indexeurs
+    return id >= 2000 && id < 3000 || id >= 100000 // indexer-specific categories
   })
 
-/** Résultats de /api/v1/search -> format standard (module pur) */
+/**
+ * Converts the results of `/api/v1/search` into the standard format (pure function).
+ * Usenet results and non-movie categories are dropped.
+ *
+ * @param {*} json Response of the API.
+ * @returns {object[]} Results with a magnet link or a download link.
+ */
 export function mapResults (json) {
   if (!Array.isArray(json)) return []
   return json
     .filter((r) => r && r.protocol !== 'usenet' && typeof r.title === 'string' && isMovieCat(r.categories))
     .map((r) => {
       const magnet = typeof r.magnetUrl === 'string' && r.magnetUrl.startsWith('magnet:') ? r.magnetUrl : null
-      // sinon : lien de téléchargement de Prowlarr (renvoie le .torrent ou redirige vers un magnet)
+      // Otherwise: Prowlarr's download link (returns the .torrent or redirects to a magnet)
       const link = [r.downloadUrl, r.magnetUrl].find((u) => typeof u === 'string' && /^https?:\/\//.test(u)) ?? null
       return {
         name: r.title.trim(),
@@ -86,7 +123,14 @@ export function mapResults (json) {
     .filter((r) => r.magnet || r.torrentUrl)
 }
 
-/** Client minimal de l'API Prowlarr ; get(url, headers) est injecté (net.fetch côté app) */
+/**
+ * Minimal client of the Prowlarr API.
+ *
+ * @param {string} base Base address of the instance.
+ * @param {string} apiKey API key.
+ * @param {(url: string, headers: Record<string, string>) => Promise<*>} get JSON getter, injected (net fetch in the app).
+ * @returns {{ status: () => Promise<object>, indexers: () => Promise<Array<{ id: number, name: string }>>, search: (query: string) => Promise<object[]> }} Client.
+ */
 export function client (base, apiKey, get) {
   const call = (p, params = {}) => {
     const u = new URL(base + '/api/v1' + p)

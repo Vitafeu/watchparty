@@ -1,3 +1,7 @@
+/**
+ * @file Settings page: language, watch party, sources, storage, quality, TMDB and about.
+ */
+
 import { useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { RES_LABEL } from '../lib/format.js'
@@ -6,6 +10,7 @@ import { TmdbKeyField, LanguageSelect, AudioLangSelect } from './Onboarding.jsx'
 import { Field, Toggle } from '../components/ui.jsx'
 import { IconFolder } from '../components/Icons.jsx'
 
+// Languages offered for the TMDB pages
 const TMDB_LANGS = [
   ['en-US', 'English (US)'],
   ['en-GB', 'English (UK)'],
@@ -16,6 +21,7 @@ const TMDB_LANGS = [
   ['it-IT', 'Italiano']
 ]
 
+/** Settings page. */
 export default function Settings () {
   const { api, settings, setSettings, info, t } = useStore()
   const [run] = useAction()

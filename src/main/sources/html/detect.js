@@ -1,15 +1,20 @@
-// Détection automatique de la recherche sur un site torrent quelconque.
-// Ordre : URL fournie avec {q} > Torznab > OpenSearch > formulaires de la page > motifs courants.
-// Chaque candidat est essayé avec de vraies requêtes : on garde le premier qui renvoie des résultats.
-// Chaque essai est consigné (tried) pour pouvoir expliquer un échec à l'utilisateur.
-// Les accès réseau sont injectés (fetchPage), ce qui rend le module testable sans Electron.
+/**
+ * @file Automatic detection of how to search any torrent site.
+ *
+ * Order: address given with `{q}` > Torznab > OpenSearch > forms on the page > common patterns.
+ * Each candidate is tried with real requests, and the first one that returns results wins.
+ * Every attempt is recorded (`tried`) so that a failure can be explained to the user.
+ * Network access is injected (`fetchPage`), which makes the module testable without Electron.
+ */
 
 import { scrapeHome, scrapeResults, scrapeDetail, parseOpenSearch, pageTitle } from './scrape.js'
 import { t } from '../../i18n.js'
 
+// Test searches, and the maximum number of requests per detection
 const PROBE_QUERIES = ['matrix', 'avatar']
 const MAX_PROBES = 16
 
+// Search addresses used by many sites
 const COMMON_PATTERNS = [
   '/search?q={q}',
   '/search/{q}/1/',
@@ -25,6 +30,13 @@ const COMMON_PATTERNS = [
   '/index.php?do=search&subaction=search&story={q}'
 ]
 
+/**
+ * Normalizes an address typed by the user (adds `https://` if missing).
+ *
+ * @param {*} input Address.
+ * @returns {URL} Parsed address.
+ * @throws {Error} If it is empty, invalid or not http(s).
+ */
 export function normalizeUrl (input) {
   let s = String(input ?? '').trim()
   if (!s) throw new Error(t('err.emptyAddress'))
@@ -34,26 +46,37 @@ export function normalizeUrl (input) {
   return u
 }
 
+/**
+ * @param {string} template Search address containing `{q}`.
+ * @param {string} query Search text.
+ * @returns {string} Address with the encoded text in place of `{q}`.
+ */
 export function fillTemplate (template, query) {
   return template.replace(/\{q\}/g, encodeURIComponent(query))
 }
 
 /**
- * @param {string} input  adresse saisie (site, page de recherche, ou URL avec {q})
- * @param {object} deps   { fetchPage(url, {render}) -> {html, finalUrl}, torznabCaps(url) -> boolean, log? }
- * @returns {Promise<{ ok, type, name, searchUrl?, url?, render?, strategy?, sample?, reason?, message?, tried }>}
- *   reason en cas d'échec : 'challenge' | 'network' | 'blocked' | 'noresults'
+ * Detects how to search a site.
+ *
+ * @param {string} input Address typed by the user (site, search page, or address with `{q}`).
+ * @param {object} deps Injected dependencies.
+ * @param {(url: string, opts: { render: boolean }) => Promise<{ html: string, finalUrl?: string }>} deps.fetchPage Page loader.
+ * @param {(url: string) => Promise<boolean>} [deps.torznabCaps] Checks whether an address is a Torznab endpoint.
+ * @param {(message: string) => void} [deps.log] Logger.
+ * @returns {Promise<{ ok: boolean, type: string|null, name: string, searchUrl?: string, url?: string, render?: boolean, strategy?: string, sample?: string[], reason?: 'challenge'|'network'|'blocked'|'noresults', message?: string, tried: object[] }>}
+ *   Source definition on success; `reason` and `message` on failure.
  */
 export async function detectSource (input, deps) {
   const log = deps.log ?? (() => {})
   const url = normalizeUrl(input)
   const tried = []
+  // Records an attempt and logs it
   const note = (entry) => {
     tried.push(entry)
-    log(`${entry.step}${entry.render ? ' [navigateur]' : ''} ${entry.url ?? ''} -> ${entry.error ?? `${entry.count ?? 0} résultat(s)`}${entry.title ? ` « ${entry.title} »` : ''}`)
+    log(`${entry.step}${entry.render ? ' [browser]' : ''} ${entry.url ?? ''} -> ${entry.error ?? `${entry.count ?? 0} result(s)`}${entry.title ? ` "${entry.title}"` : ''}`)
   }
 
-  // 1) Torznab (Prowlarr / Jackett) : on tente quand l'URL ressemble à une API
+  // 1) Torznab (Prowlarr / Jackett): tried when the address looks like an API
   if (/\/api\b|torznab|prowlarr|jackett/i.test(url.href) && deps.torznabCaps) {
     try {
       if (await deps.torznabCaps(url.href)) {
@@ -65,7 +88,7 @@ export async function detectSource (input, deps) {
     }
   }
 
-  // 2) page d'accueil, en direct puis dans le navigateur caché
+  // 2) Home page, directly then in the hidden browser
   const candidates = []
   const raw = String(input).trim()
   if (raw.includes('{q}')) candidates.push(normalizeUrl(raw).href.replace(/%7Bq%7D/gi, '{q}'))
@@ -75,7 +98,7 @@ export async function detectSource (input, deps) {
   const homeErrors = []
   for (const mode of [false, true]) {
     try {
-      // avec une adresse contenant {q}, l'accueil est la racine du site
+      // With an address containing {q}, the home page is the site root
       const homeUrl = raw.includes('{q}') ? url.origin + '/' : url.origin + url.pathname
       const page = await deps.fetchPage(homeUrl, { render: mode })
       note({ step: 'home', url: url.href, render: mode, count: 0, title: pageTitle(page.html) })
@@ -91,7 +114,7 @@ export async function detectSource (input, deps) {
   }
 
   if (!home && !candidates.length) {
-    // l'accueil est inaccessible dans les deux modes : inutile d'essayer les recherches
+    // The home page is unreachable in both modes: no point trying searches
     const challenge = homeErrors.find((e) => e.code === 'CHALLENGE')
     const network = homeErrors.find((e) => e.code === 'NETWORK')
     return {
@@ -118,7 +141,7 @@ export async function detectSource (input, deps) {
 
   const unique = [...new Set(candidates)]
 
-  // 3) essais réels
+  // 3) Real attempts
   let probes = 0
   let challenges = 0
   for (const template of unique) {
@@ -126,7 +149,7 @@ export async function detectSource (input, deps) {
     let templateDone = false
     for (const q of PROBE_QUERIES) {
       if (templateDone || probes >= MAX_PROBES) break
-      // si l'accueil n'a marché qu'avec le navigateur, inutile de retenter en direct
+      // If the home page only worked with the browser, no point retrying directly
       for (const mode of render ? [true] : [false, true]) {
         probes++
         const target = fillTemplate(template, q)
@@ -136,16 +159,16 @@ export async function detectSource (input, deps) {
         } catch (e) {
           note({ step: 'search', url: target, render: mode, error: e.message, code: e.code })
           if (e.code === 'CHALLENGE') challenges++
-          // vérification dans les deux modes : toutes les pages du site seront bloquées pareil
+          // Check in both modes: every page of the site will be blocked the same way
           if (challenges >= 2) return failChallenge()
-          if (e.code === 'HTTP' && e.status === 404) { templateDone = true; break } // ce gabarit n'existe pas
+          if (e.code === 'HTTP' && e.status === 404) { templateDone = true; break } // this template does not exist
           continue
         }
         const { results, strategy } = scrapeResults(page.html, page.finalUrl || target, { query: q })
         note({ step: 'search', url: target, render: mode, count: results.length, strategy, title: pageTitle(page.html) })
 
         if (strategy === 'links') {
-          // site "à fiches" : on vérifie qu'une fiche contient bien un torrent
+          // Site with detail pages: check that a page does contain a torrent
           const ok = await checkDetail(results.slice(0, 3), mode, deps, note)
           if (ok) return success(template, mode, 'links', results)
           templateDone = true
@@ -154,7 +177,7 @@ export async function detectSource (input, deps) {
         if (results.length >= 3 || (results.length >= 1 && strategy === 'magnet')) {
           return success(template, mode, strategy, results)
         }
-        if (results.length === 0 && !mode) continue // page vide en direct : on retente avec le navigateur
+        if (results.length === 0 && !mode) continue // empty page directly: retry with the browser
         templateDone = results.length === 0
         break
       }
@@ -172,6 +195,7 @@ export async function detectSource (input, deps) {
     tried
   }
 
+  /** @returns {object} Failure caused by an anti-bot check. */
   function failChallenge () {
     return {
       ok: false,
@@ -183,6 +207,13 @@ export async function detectSource (input, deps) {
     }
   }
 
+  /**
+   * @param {string} template Working search address.
+   * @param {boolean} mode True if the hidden browser is needed.
+   * @param {string} strategy Extraction strategy that worked.
+   * @param {object[]} results Results found.
+   * @returns {object} Detected source definition.
+   */
   function success (template, mode, strategy, results) {
     return {
       ok: true,
@@ -197,6 +228,15 @@ export async function detectSource (input, deps) {
   }
 }
 
+/**
+ * Checks that at least one detail page contains a torrent.
+ *
+ * @param {object[]} links Results with a `detailUrl`.
+ * @param {boolean} render Use the hidden browser.
+ * @param {object} deps Injected dependencies (`fetchPage`).
+ * @param {(entry: object) => void} note Attempt recorder.
+ * @returns {Promise<boolean>} True as soon as one page has a magnet or a .torrent link.
+ */
 async function checkDetail (links, render, deps, note) {
   for (const r of links) {
     try {

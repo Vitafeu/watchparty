@@ -1,8 +1,22 @@
+/**
+ * @file Movie posters and horizontal rows of posters.
+ */
+
 import { useRef } from 'react'
 import { img } from '../lib/format.js'
 import { IconBack, IconNext } from './Icons.jsx'
 import { useT } from '../lib/store.jsx'
 
+/**
+ * Clickable movie poster.
+ *
+ * @param {object} props
+ * @param {object} props.movie Movie (`title`, `year`, `posterPath`, `rating`).
+ * @param {() => void} [props.onClick] Called on click.
+ * @param {import('react').ReactNode} [props.badge] Badge in the corner.
+ * @param {import('react').ReactNode} [props.footer] Content under the poster (e.g. a progress bar).
+ * @param {string} [props.sub] Text under the title (the year by default).
+ */
 export function Poster ({ movie, onClick, badge, footer, sub }) {
   const src = img(movie.posterPath)
   return (
@@ -19,7 +33,14 @@ export function Poster ({ movie, onClick, badge, footer, sub }) {
   )
 }
 
-/** Rangée horizontale d'affiches */
+/**
+ * Horizontal row of posters, with scroll buttons.
+ *
+ * @param {object} props
+ * @param {string} props.title Row title.
+ * @param {object[]} props.items Movies.
+ * @param {(movie: object) => void} props.onOpen Called when a poster is clicked.
+ */
 export function PosterRow ({ title, items, onOpen }) {
   const t = useT()
   const track = useRef(null)

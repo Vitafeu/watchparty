@@ -1,3 +1,7 @@
+/**
+ * @file Entry point of the interface: global styles, state and navigation providers.
+ */
+
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter'

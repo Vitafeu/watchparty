@@ -1,7 +1,12 @@
+/**
+ * @file Sidebar navigation, with counters for downloads and the watch party.
+ */
+
 import { useRouter } from '../lib/router.jsx'
 import { useStore } from '../lib/store.jsx'
 import { IconHome, IconSearch, IconLibrary, IconDownload, IconUsers, IconSettings } from './Icons.jsx'
 
+// Route name and icon of each menu entry (labels come from the `nav.*` keys)
 const ITEMS = [
   ['home', IconHome],
   ['search', IconSearch],
@@ -10,6 +15,7 @@ const ITEMS = [
   ['party', IconUsers]
 ]
 
+/** Navigation menu. */
 export default function Sidebar () {
   const { route, navigate } = useRouter()
   const { downloads, party, t } = useStore()

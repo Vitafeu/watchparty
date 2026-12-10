@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Runs inside the Debian container started by build-mpv-linux.sh: builds mpv with
+# mpv-build, then copies the binary and the libraries to bundle into /out.
 set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
@@ -9,10 +11,10 @@ apt-get install -y --no-install-recommends \
 git clone https://github.com/mpv-player/mpv-build.git /build
 cd /build
 
-# dépendances de compilation, d'après debian/control de mpv-build
+# Build dependencies, from mpv-build's debian/control
 mk-build-deps -i -t "apt-get -y --no-install-recommends"
 
-# versions stables plutôt que la branche master
+# Stable releases rather than the master branch
 ./update
 ./use-mpv-release
 ./use-ffmpeg-release
@@ -22,14 +24,14 @@ mk-build-deps -i -t "apt-get -y --no-install-recommends"
 BIN=/build/mpv/build/mpv
 test -x "$BIN"
 
-# garde-fou : le décodeur HEVC doit être présent
+# Safety check: the HEVC decoder must be present
 "$BIN" --vd=help | grep -qi hevc
 
 cp "$BIN" /out/mpv
 strip /out/mpv
 
-# Bibliothèques à embarquer : tout sauf la libc, GL/X11/Wayland/audio/accélération
-# matérielle, qui doivent venir du système (pilotes, chemins de configuration...)
+# Libraries to bundle: everything except libc, GL/X11/Wayland/audio/hardware
+# acceleration, which must come from the system (drivers, configuration paths...)
 EXCLUDE='^(ld-linux|linux-vdso|libc\.|libm\.|libdl\.|libpthread\.|librt\.|libutil\.|libresolv\.|libstdc\+\+|libgcc_s|libGL|libEGL|libOpenGL|libgbm|libdrm|libvulkan|libX|libxcb|libwayland|libxkbcommon|libasound|libpulse|libpipewire|libva|libvdpau|libudev|libsystemd|libdbus|libselinux|libfontconfig|libfreetype)'
 
 : > /tmp/system-libs.txt
@@ -41,16 +43,16 @@ ldd "$BIN" | awk '/=> \//{print $1, $3}' | while read -r name path; do
   fi
 done
 
-# traçabilité : versions exactes compilées + libs attendues sur la machine
+# Traceability: exact versions built, and libraries expected on the machine
 {
-  echo "Compilé le : $(date -u +%F)"
-  echo "Conteneur  : $(. /etc/os-release && echo "$PRETTY_NAME")"
+  echo "Built on : $(date -u +%F)"
+  echo "Container: $(. /etc/os-release && echo "$PRETTY_NAME")"
   echo
   "$BIN" --version
   for d in mpv ffmpeg libass libplacebo; do
     echo "$d : $(git -C /build/$d rev-parse HEAD)"
   done
   echo
-  echo "Bibliothèques fournies par le système (doivent exister sur la machine) :"
+  echo "Libraries provided by the system (must exist on the machine):"
   sort -u /tmp/system-libs.txt
 } > /out/BUILD-INFO.txt

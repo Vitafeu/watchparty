@@ -1,3 +1,7 @@
+/**
+ * @file Movie page: TMDB details, then the releases found on the sources, ranked for this screen.
+ */
+
 import { useEffect, useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
@@ -7,6 +11,11 @@ import { PosterRow } from '../components/Poster.jsx'
 import { Empty, Loading, Progress } from '../components/ui.jsx'
 import { IconBack, IconPlay, IconUsers, IconSearch, IconRefresh } from '../components/Icons.jsx'
 
+/**
+ * Movie page.
+ *
+ * @param {{ id: number }} props TMDB id.
+ */
 export default function Movie ({ id }) {
   const { api, info, library, downloads, toast, t } = useStore()
   const { navigate, back, canGoBack } = useRouter()
@@ -38,7 +47,7 @@ export default function Movie ({ id }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
-  // ce film est-il déjà dans la librairie ?
+  // Is this movie already in the library?
   const owned = library.find((it) => it.meta?.tmdbId === id && it.status !== 'error')
   const live = owned ? downloads[owned.infoHash] : null
 

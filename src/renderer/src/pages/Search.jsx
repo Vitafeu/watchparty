@@ -1,3 +1,7 @@
+/**
+ * @file Search page: movies (TMDB) and releases (sources) tabs.
+ */
+
 import { useEffect, useRef, useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
@@ -6,9 +10,14 @@ import ReleaseList from '../components/ReleaseList.jsx'
 import { Empty, Loading, Tabs } from '../components/ui.jsx'
 import { IconSearch } from '../components/Icons.jsx'
 
-// la dernière recherche survit au passage par une fiche film
+// The last search survives a visit to a movie page
 const memory = { query: '', tab: null, movies: null, releases: null }
 
+/**
+ * Search page.
+ *
+ * @param {{ tab?: 'movies'|'releases' }} props Tab to open.
+ */
 export default function Search ({ tab: initialTab }) {
   const { api, settings, toast, t } = useStore()
   const { navigate } = useRouter()

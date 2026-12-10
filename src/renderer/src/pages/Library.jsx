@@ -1,3 +1,7 @@
+/**
+ * @file Library page: downloaded movies, disk usage, and the details of each movie.
+ */
+
 import { useEffect, useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
@@ -7,13 +11,18 @@ import { ReleaseTags } from '../components/ReleaseList.jsx'
 import { Empty, Modal, Progress, Tabs } from '../components/ui.jsx'
 import { IconPlay, IconUsers, IconFolder, IconTrash, IconLibrary, IconSearch, IconFilm } from '../components/Icons.jsx'
 
-/** Espace occupé par les films et espace libre sur le disque du dossier des films */
+/**
+ * Space used by the movies and free space on the drive of the movies folder.
+ *
+ * @param {object} props
+ * @param {{ used: number, free: number, total: number, drive: string|null }|null} props.disk Disk usage, or null while loading.
+ */
 function StorageCard ({ disk }) {
   const { t } = useStore()
   if (!disk) return null
   const { used, free, total, drive } = disk
   const others = total ? Math.max(0, total - free - used) : 0
-  // au moins 3 px pour que les films restent visibles sur un gros disque
+  // At least 3 px so that the movies stay visible on a large drive
   const pct = (n) => (total ? `max(${n > 0 ? 3 : 0}px, ${(n / total) * 100}%)` : '0%')
   return (
     <div className="card storage">
@@ -46,6 +55,13 @@ function StorageCard ({ disk }) {
   )
 }
 
+/**
+ * Details of a library movie: play, start a watch party, show in folder, remove.
+ *
+ * @param {object} props
+ * @param {object} props.item Library item.
+ * @param {() => void} props.onClose Closes the dialog.
+ */
 function ItemModal ({ item, onClose }) {
   const { api, t } = useStore()
   const { navigate } = useRouter()
@@ -98,6 +114,11 @@ function ItemModal ({ item, onClose }) {
   )
 }
 
+/**
+ * Library page.
+ *
+ * @param {{ open?: string }} props Info hash of a movie to open right away.
+ */
 export default function Library ({ open }) {
   const { api, library, downloads, t } = useStore()
   const { navigate } = useRouter()
@@ -105,7 +126,7 @@ export default function Library ({ open }) {
   const [openId, setOpenId] = useState(open ?? null)
   const [disk, setDisk] = useState(null)
 
-  // recalcule l'espace disque quand la librairie change (et pendant les téléchargements)
+  // Recompute the disk usage when the library changes (and during downloads)
   const busy = Object.keys(downloads).length > 0
   useEffect(() => {
     let alive = true

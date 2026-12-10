@@ -1,4 +1,7 @@
-// Watchparty : accueil (créer / rejoindre) puis la room
+/**
+ * @file Watch party page: lobby (create / join), then the room.
+ */
+
 import { useEffect, useRef, useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
@@ -8,6 +11,7 @@ import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm
 
 const NET_KIND = { online: 'ok', room: 'warn', offline: '' }
 
+/** Create a room or join one with a code. */
 function Lobby () {
   const { api, settings, t } = useStore()
   const { navigate } = useRouter()
@@ -46,6 +50,11 @@ function Lobby () {
   )
 }
 
+/**
+ * Room members with their download progress.
+ *
+ * @param {{ party: object }} props Party state.
+ */
 function Members ({ party }) {
   const { t } = useStore()
   return (
@@ -74,6 +83,7 @@ function Members ({ party }) {
   )
 }
 
+/** Host only: choose the movie (library, magnet link or .torrent file). */
 function FilmChooser () {
   const { api, library, t } = useStore()
   const [magnet, setMagnet] = useState('')
@@ -97,6 +107,11 @@ function FilmChooser () {
   )
 }
 
+/**
+ * The room: code, movie, members, options, viewing and chat.
+ *
+ * @param {{ party: object }} props Party state.
+ */
 function Room ({ party }) {
   const { api, t } = useStore()
   const [run, busy] = useAction()
@@ -259,6 +274,7 @@ function Room ({ party }) {
   )
 }
 
+/** Watch party page. */
 export default function Party () {
   const { party } = useStore()
   if (!party) return null

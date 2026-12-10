@@ -1,6 +1,9 @@
-// Catalogue de films via TMDB (affiches, résumés, populaires, recherche).
-// La clé est fournie par l'utilisateur dans les réglages. Accepte la clé API (v3)
-// ou le jeton de lecture (v4, commence par "eyJ").
+/**
+ * @file Movie catalog from TMDB (posters, overviews, popular movies, search).
+ *
+ * The key is provided by the user in the settings. Both the API key (v3) and the
+ * read access token (v4, starts with "eyJ") are accepted.
+ */
 
 import { fetchJson } from './http.js'
 import { t } from '../i18n.js'
@@ -9,9 +12,24 @@ const BASE = 'https://api.themoviedb.org/3'
 const TTL = 10 * 60 * 1000
 const PATH_RE = /^\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/
 
+/**
+ * @param {*} p Image path from TMDB.
+ * @returns {string|null} The path if it looks like a TMDB image file, otherwise null.
+ */
 const safePath = (p) => (typeof p === 'string' && PATH_RE.test(p) ? p : null)
+
+/**
+ * @param {*} d Date such as `2024-05-17`.
+ * @returns {number|null} Year, or null.
+ */
 const yearOf = (d) => (typeof d === 'string' && /^\d{4}/.test(d) ? parseInt(d.slice(0, 4), 10) : null)
 
+/**
+ * Converts a TMDB movie into the format used by the app.
+ *
+ * @param {object} m Movie as returned by the TMDB API.
+ * @returns {{ id: number, mediaType: 'movie', title: string, originalTitle: string, year: number|null, overview: string, posterPath: string|null, backdropPath: string|null, rating: number|null, votes: number }} Movie.
+ */
 export function mapMovie (m) {
   return {
     id: m.id,
@@ -27,16 +45,29 @@ export function mapMovie (m) {
   }
 }
 
+/** TMDB client with a small in-memory cache (10 minutes, 300 entries). */
 export class Tmdb {
+  /**
+   * @param {import('./settings.js').Settings} settings Settings holding the key and the language.
+   */
   constructor (settings) {
     this.settings = settings
     this.cache = new Map()
   }
 
+  /** @returns {boolean} True if a TMDB key is configured. */
   get enabled () {
     return !!this.settings.get().tmdb.apiKey
   }
 
+  /**
+   * Calls the TMDB API, using the cache when possible.
+   *
+   * @param {string} path API path, e.g. `/movie/popular`.
+   * @param {Record<string, string|number>} [params] Query parameters.
+   * @returns {Promise<object>} JSON response.
+   * @throws {Error} If no key is configured or TMDB rejects it.
+   */
   async #get (path, params = {}) {
     const { apiKey, language } = this.settings.get().tmdb
     if (!apiKey) throw new Error(t('err.tmdbMissing'))
@@ -61,10 +92,18 @@ export class Tmdb {
     }
   }
 
+  /** Empties the cache (after a change of key or language). */
   clearCache () {
     this.cache.clear()
   }
 
+  /**
+   * Checks a key without saving it.
+   *
+   * @param {string} apiKey Key to test.
+   * @returns {Promise<true>} Resolves if TMDB accepts the key.
+   * @throws {Error} If TMDB rejects it.
+   */
   async test (apiKey) {
     const saved = this.settings.get().tmdb.apiKey
     this.settings.get().tmdb.apiKey = apiKey
@@ -77,13 +116,17 @@ export class Tmdb {
     }
   }
 
-  /** Rangées de la page d'accueil */
+  /**
+   * Rows of the home page. Rows that fail or are empty are left out.
+   *
+   * @returns {Promise<Array<{ id: string, title: string, items: object[] }>>} Rows of movies with a poster.
+   */
   async home () {
     const rows = [
-      ['trending', 'Tendances de la semaine', '/trending/movie/week'],
-      ['now', 'Au cinéma en ce moment', '/movie/now_playing'],
-      ['popular', 'Populaires', '/movie/popular'],
-      ['top', 'Les mieux notés', '/movie/top_rated']
+      ['trending', 'Trending this week', '/trending/movie/week'],
+      ['now', 'Now in theaters', '/movie/now_playing'],
+      ['popular', 'Popular', '/movie/popular'],
+      ['top', 'Top rated', '/movie/top_rated']
     ]
     const out = await Promise.allSettled(rows.map(([, , p]) => this.#get(p)))
     return rows
@@ -95,6 +138,12 @@ export class Tmdb {
       .filter((r) => r.items.length)
   }
 
+  /**
+   * Searches movies by title.
+   *
+   * @param {string} query Text typed by the user.
+   * @returns {Promise<object[]>} Movies (see {@link mapMovie}).
+   */
   async search (query) {
     const q = String(query ?? '').trim().slice(0, 200)
     if (!q) return []
@@ -102,6 +151,13 @@ export class Tmdb {
     return data.results.map(mapMovie)
   }
 
+  /**
+   * Full movie page: details, director, cast and recommendations.
+   *
+   * @param {number} id TMDB id.
+   * @returns {Promise<object>} Movie with `imdbId`, `runtime`, `genres`, `tagline`, `director`, `cast`, `recommendations`.
+   * @throws {Error} If the id is invalid.
+   */
   async movie (id) {
     if (!Number.isInteger(id) || id <= 0) throw new Error(t('err.invalidMovie'))
     const m = await this.#get(`/movie/${id}`, { append_to_response: 'credits,recommendations' })

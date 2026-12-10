@@ -1,9 +1,14 @@
+/**
+ * @file Downloads page: movies being downloaded, with progress, pause/resume and removal.
+ */
+
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { img, fmtBytes, fmtSpeed, fmtEta, fmtPercent } from '../lib/format.js'
 import { Empty, Progress } from '../components/ui.jsx'
 import { IconDownload, IconPause, IconPlay, IconTrash, IconSearch } from '../components/Icons.jsx'
 
+/** Downloads page. */
 export default function Downloads () {
   const { api, library, downloads, settings, party, t } = useStore()
   const { navigate } = useRouter()

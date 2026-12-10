@@ -1,12 +1,20 @@
-// Classement des releases : pertinence par rapport au film, puis meilleur choix
-// selon l'écran, la langue préférée, la santé du torrent et la qualité.
-// Module pur, testé dans test/rank.test.js
+/**
+ * @file Ranking of releases: relevance to the movie, then the best choice for the
+ * screen, the preferred language, the health of the torrent and the quality.
+ *
+ * Pure module, tested in `test/rank.test.js`.
+ */
 
 import { RESOLUTIONS, normalizeTitle } from './release.js'
 
 const GB = 1024 ** 3
 
-/** Résolution de lecture utile pour un écran (en pixels physiques) */
+/**
+ * Useful playback resolution for a screen.
+ *
+ * @param {{ width?: number, height?: number }} [screen] Size in physical pixels.
+ * @returns {number} One of {@link RESOLUTIONS}: the largest the screen can show.
+ */
 export function screenClass ({ width = 1920, height = 1080 } = {}) {
   const w = Math.max(width, height)
   const h = Math.min(width, height)
@@ -16,7 +24,13 @@ export function screenClass ({ width = 1920, height = 1080 } = {}) {
   return 480
 }
 
-/** Résolution visée : celle de l'écran, plafonnée par le réglage "max" */
+/**
+ * Target resolution: the screen's, capped by the "max" setting.
+ *
+ * @param {{ width?: number, height?: number }} screen Size in physical pixels.
+ * @param {'auto'|'2160'|'1080'|'720'} [maxResolution='auto'] User setting.
+ * @returns {number} Vertical resolution to aim for.
+ */
 export function targetResolution (screen, maxResolution = 'auto') {
   const s = screenClass(screen)
   const max = parseInt(maxResolution, 10)
@@ -24,8 +38,12 @@ export function targetResolution (screen, maxResolution = 'auto') {
 }
 
 /**
- * La release correspond-elle au film ? Le titre (ou titre original) doit apparaître
- * en entier, et l'année, si elle est indiquée, doit être à ±1 an.
+ * Does the release match the movie? The title (or original title) must appear in full,
+ * and the year, when given, must be within one year.
+ *
+ * @param {{ name: string, parsed?: object }} release Release.
+ * @param {{ title?: string, originalTitle?: string, year?: number|null }|null} movie Movie, or null for a free search.
+ * @returns {boolean} True if it matches (always true without a movie).
  */
 export function matchesMovie (release, movie) {
   if (!movie) return true
@@ -43,6 +61,11 @@ export function matchesMovie (release, movie) {
 
 const SOURCE_SCORE = { remux: 12, bluray: 14, webdl: 12, webrip: 8, hdtv: 2, dvd: 0 }
 
+/**
+ * @param {string[]} languages Languages of the release.
+ * @param {string} pref Preferred audio language (`fr`, `en`, `orig`, `any`).
+ * @returns {number} Bonus or penalty.
+ */
 function langScore (languages, pref) {
   const has = (c) => languages.includes(c)
   switch (pref) {
@@ -64,8 +87,12 @@ function langScore (languages, pref) {
 }
 
 /**
- * Note une release. Renvoie { score, reasons } ; reasons = arguments affichés
- * pour la meilleure option.
+ * Scores a release.
+ *
+ * @param {{ parsed: object, size?: number, seeders?: number|null }} release Release with its parsed name.
+ * @param {{ target: number, prefs?: object }} ctx Target resolution and user preferences.
+ * @returns {{ score: number, reasons: Array<{ key: string, vars?: object }> }} Score, and the arguments
+ *   shown for the best option (translation keys).
  */
 export function scoreRelease (release, { target, prefs = {} }) {
   const p = release.parsed
@@ -74,7 +101,7 @@ export function scoreRelease (release, { target, prefs = {} }) {
 
   if (p.source === 'cam') return { score: -1000, reasons: [{ key: 'reason.cam' }] }
 
-  // santé du torrent
+  // Health of the torrent
   const seeders = Number.isFinite(release.seeders) ? release.seeders : null
   if (seeders === 0) score -= 500
   else if (seeders !== null) {
@@ -82,44 +109,48 @@ export function scoreRelease (release, { target, prefs = {} }) {
     if (seeders >= 50) reasons.push({ key: 'reason.seeded' })
   }
 
-  // résolution vs écran
+  // Resolution vs screen
   if (p.resolution) {
     const steps = RESOLUTIONS.indexOf(p.resolution) - RESOLUTIONS.indexOf(target)
     if (steps === 0) {
       score += 30
       reasons.push({ key: 'reason.screenFit', vars: { res: p.resolution } })
     } else if (steps > 0) {
-      score += 30 - 12 * steps // plus lourd sans gain visible
+      score += 30 - 12 * steps // heavier with no visible gain
     } else {
       score += 30 - 20 * -steps
     }
   }
 
-  // langue
+  // Language
   const ls = langScore(p.languages, prefs.audioLang)
   score += ls
   if (ls >= 20) reasons.push({ key: 'reason.language' })
 
-  // qualité de la source et du codec
+  // Quality of the source and codec
   score += SOURCE_SCORE[p.source] ?? 0
   if (p.source === 'remux' && target < 2160) score -= 8
   if (p.codec === 'hevc') score += 4
   if (p.codec === 'av1') score += 2
   if (p.codec === 'xvid') score -= 6
-  if (p.dolbyVision && p.hdr === 'DV') score -= 6 // Dolby Vision seul : couleurs aléatoires sans écran adapté
+  if (p.dolbyVision && p.hdr === 'DV') score -= 6 // Dolby Vision only: random colors without a suitable screen
 
-  // taille
+  // Size
   const size = release.size || 0
   const maxGB = Number(prefs.maxSizeGB) || 0
   if (maxGB > 0 && size > maxGB * GB) score -= 40
-  if (size > 0 && size < 300 * 1024 ** 2 && (p.resolution ?? 0) >= 1080) score -= 15 // trop petit pour être honnête
+  if (size > 0 && size < 300 * 1024 ** 2 && (p.resolution ?? 0) >= 1080) score -= 15 // too small to be genuine
 
   return { score: Math.round(score * 10) / 10, reasons }
 }
 
 /**
- * Trie une liste de releases pour un film.
- * @returns {{ best, results, hidden }} results = pertinentes triées, hidden = non pertinentes
+ * Sorts a list of releases for a movie.
+ *
+ * @param {object[]} releases Releases with their parsed names.
+ * @param {{ movie?: object|null, screen?: object, prefs?: object }} [ctx] Movie, screen size and preferences.
+ * @returns {{ best: object|null, results: object[], hidden: object[], target: number }} `results` are the
+ *   relevant releases sorted best first, `hidden` the irrelevant ones, `best` the recommended one.
  */
 export function rankReleases (releases, { movie, screen, prefs = {} } = {}) {
   const target = targetResolution(screen, prefs.maxResolution)

@@ -1,22 +1,38 @@
+/**
+ * @file Play / pause / seek synchronization between the members of a room.
+ *
+ * Clocks are compared NTP-style (ping/pong) so that a command carries the time it was
+ * sent, and the latency can be compensated when the movie is playing.
+ */
+
 import { EventEmitter } from "node:events";
 
-// horloge à haute résolution, indépendante des sauts d'heure système
+// High-resolution clock, unaffected by system time jumps
 const now = () => performance.timeOrigin + performance.now();
 
-const BURST = 8; // pings envoyés à la connexion d'un membre
-const BURST_GAP = 150; // ms entre deux pings du burst
-const PING_INTERVAL = 5000; // ms entre deux pings réguliers
-const WINDOW = 12; // nombre d'échantillons gardés par membre
-const IGNORE_MS = 1000; // fenêtre anti-boucle après une commande distante
-const TOL_PLAY = 0.25; // s d'écart toléré en lecture avant de seek
-const TOL_PAUSE = 0.05; // s d'écart toléré en pause
-const TOL_LOCKED = 1.5; // s d'écart toléré avant de ramener un invité verrouillé sur la room
-const ENFORCE_DELAY = 120; // ms : laisse mpv finir son action avant de la défaire
-const MAX_ELAPSED = 5; // s max de compensation de latence
+const BURST = 8; // pings sent when a member connects
+const BURST_GAP = 150; // ms between two pings of the burst
+const PING_INTERVAL = 5000; // ms between two regular pings
+const WINDOW = 12; // samples kept per member
+const IGNORE_MS = 1000; // anti-loop window after a remote command
+const TOL_PLAY = 0.25; // s of drift tolerated while playing before seeking
+const TOL_PAUSE = 0.05; // s of drift tolerated while paused
+const TOL_LOCKED = 1.5; // s of drift tolerated before bringing a locked guest back to the room
+const ENFORCE_DELAY = 120; // ms: let mpv finish its action before undoing it
+const MAX_ELAPSED = 5; // s max of latency compensation
 
 const KINDS = ["play", "pause", "seek"];
 
+/**
+ * Keeps the local mpv in sync with the room.
+ *
+ * @fires SyncManager#remote `{ name, kind, pos }` when a remote command is applied.
+ */
 export class SyncManager extends EventEmitter {
+  /**
+   * @param {import('./room.js').Room} room Room to exchange commands with.
+   * @param {import('../player/mpv.js').MpvPlayer} player Local player.
+   */
   constructor(room, player) {
     super();
     this.room = room;
@@ -28,30 +44,30 @@ export class SyncManager extends EventEmitter {
     this.lastPause = player.state.pause;
     this.queue = Promise.resolve();
 
-    // dernier état connu de la room : { pos, pause, at } (at = horloge locale)
+    // Last known state of the room: { pos, pause, at } (at = local clock)
     this.reference = null;
-    // vrai si on n'a pas le droit de contrôler la lecture (invité, contrôle coupé)
+    // True if we may not control playback (guest, control turned off)
     this.locked = false;
     this.enforceTimer = null;
 
-    // --- événements locaux de mpv -> diffusion aux autres ---
+    // --- Local mpv events -> broadcast to the others ---
     this.onPause = (paused) => {
       const changed = paused !== this.lastPause;
       this.lastPause = paused;
       if (!changed) return;
       if (this.locked) {
-        // mpv se met en pause tout seul à la fin : on ne s'y oppose pas
+        // mpv pauses by itself at the end: do not fight it
         if (!player.state.ended) this.#enforce();
         return;
       }
-      if (now() < this.ignoreUntil.pause) return; // écho d'une commande distante
-      if (player.state.ended) return; // mpv se met en pause tout seul à la fin
+      if (now() < this.ignoreUntil.pause) return; // echo of a remote command
+      if (player.state.ended) return; // mpv pauses by itself at the end
       this.#broadcast(paused ? "pause" : "play");
     };
     this.onSeek = () => {
       if (this.locked) return;
       if (now() < this.ignoreUntil.seek) return;
-      this.pendingSeek = true; // la nouvelle position n'est connue qu'au playback-restart
+      this.pendingSeek = true; // the new position is only known at playback-restart
     };
     this.onRestart = () => {
       if (this.locked) return this.#enforce();
@@ -60,7 +76,7 @@ export class SyncManager extends EventEmitter {
       this.#broadcast("seek");
     };
     this.onReady = () => {
-      // mpv vient de s'ouvrir chez nous (en pause, à 0) : on demande où en est la room
+      // mpv just opened here (paused, at 0): ask the room where it is
       this.reference = { pos: 0, pause: true, at: now() };
       this.room.broadcast({ t: "sreq" });
     };
@@ -81,6 +97,7 @@ export class SyncManager extends EventEmitter {
     }, PING_INTERVAL);
   }
 
+  /** Stops listening to the player and cancels every timer. */
   destroy() {
     this.player.off("pause", this.onPause);
     this.player.off("seek", this.onSeek);
@@ -93,8 +110,12 @@ export class SyncManager extends EventEmitter {
     this.timers.clear();
   }
 
-  // Appelé quand le droit de contrôler la lecture change.
-  // Verrouillé : les commandes locales sont annulées et jamais diffusées.
+  /**
+   * Called when the right to control playback changes.
+   * When locked, local commands are undone and never broadcast.
+   *
+   * @param {boolean} locked True if the user may not control playback.
+   */
   setLocked(locked) {
     locked = !!locked;
     if (locked === this.locked) return;
@@ -105,7 +126,12 @@ export class SyncManager extends EventEmitter {
     }
   }
 
-  // appelé par main.js pour chaque message reçu d'un membre
+  /**
+   * Called by the party controller for every message received from a member.
+   *
+   * @param {object} peer Member who sent it.
+   * @param {object} m Message (`hello`, `ping`, `pong`, `ps`, `sreq`; others are ignored).
+   */
   onMessage(peer, m) {
     switch (m.t) {
       case "hello":
@@ -126,8 +152,13 @@ export class SyncManager extends EventEmitter {
     }
   }
 
-  // --- horloges (ping/pong façon NTP) ---
+  // --- Clocks (NTP-style ping/pong) ---
 
+  /**
+   * Sends a burst of pings to a member who just connected.
+   *
+   * @param {string} id Member id.
+   */
   #burst(id) {
     for (let i = 0; i < BURST; i++) {
       const timer = setTimeout(() => {
@@ -138,12 +169,18 @@ export class SyncManager extends EventEmitter {
     }
   }
 
+  /**
+   * Records a clock sample; the sample with the smallest round trip wins.
+   *
+   * @param {string} id Member id.
+   * @param {{ t0: number, t1: number }} m Our send time and the member's clock time.
+   */
   #onPong(id, m) {
     if (typeof m.t0 !== "number" || typeof m.t1 !== "number") return;
     const rtt = now() - m.t0;
     if (rtt < 0 || rtt > 5000) return;
 
-    // décalage = horloge du membre - notre horloge
+    // Offset = member's clock - our clock
     const offset = m.t1 - (m.t0 + rtt / 2);
 
     const entry = this.clocks.get(id) ?? {
@@ -155,7 +192,7 @@ export class SyncManager extends EventEmitter {
     entry.samples.push({ rtt, offset });
     if (entry.samples.length > WINDOW) entry.samples.shift();
 
-    // le meilleur échantillon est celui avec le plus petit RTT
+    // The best sample is the one with the smallest RTT
     const best = entry.samples.reduce((a, b) => (b.rtt < a.rtt ? b : a));
     entry.offset = best.offset;
     entry.rtt = best.rtt;
@@ -164,13 +201,18 @@ export class SyncManager extends EventEmitter {
     if (!entry.logged && entry.samples.length >= BURST) {
       entry.logged = true;
       console.log(
-        `[sync] horloge ${id.slice(0, 6)} | décalage: ${entry.offset.toFixed(1)} ms | rtt: ${entry.rtt.toFixed(1)} ms`,
+        `[sync] clock ${id.slice(0, 6)} | offset: ${entry.offset.toFixed(1)} ms | rtt: ${entry.rtt.toFixed(1)} ms`,
       );
     }
   }
 
-  // --- diffusion locale ---
+  // --- Local broadcast ---
 
+  /**
+   * Broadcasts the local playback state after a local action.
+   *
+   * @param {'play'|'pause'|'seek'} kind Action.
+   */
   #broadcast(kind) {
     const s = this.player.state;
     this.reference = { pos: s.pos, pause: s.pause, at: now() };
@@ -183,7 +225,11 @@ export class SyncManager extends EventEmitter {
     });
   }
 
-  // un membre vient d'ouvrir mpv et demande où en est la lecture
+  /**
+   * A member just opened mpv and asks where playback is.
+   *
+   * @param {object} peer Member who asked.
+   */
   #answerRequest(peer) {
     const p = this.player;
     if (!p.proc || !p.sock) return;
@@ -197,8 +243,14 @@ export class SyncManager extends EventEmitter {
     });
   }
 
-  // --- application des commandes distantes ---
+  // --- Applying remote commands ---
 
+  /**
+   * Validates a remote command and queues it.
+   *
+   * @param {object} peer Member who sent it.
+   * @param {{ kind: string, pause: boolean, pos: number, at: number }} m Command.
+   */
   #enqueue(peer, m) {
     const valid =
       KINDS.includes(m.kind) &&
@@ -207,30 +259,41 @@ export class SyncManager extends EventEmitter {
       m.pos >= 0 &&
       typeof m.at === "number";
     if (!valid) return;
-    // file d'attente : les commandes sont appliquées dans l'ordre
+    // Queue: commands are applied in order
     this.queue = this.queue
       .then(() => this.#apply(peer, m))
-      .catch((e) => console.log("[sync] échec:", e.message));
+      .catch((e) => console.log("[sync] failed:", e.message));
   }
 
+  /**
+   * Ignores the local echo of a command for a short time.
+   *
+   * @param {'pause'|'seek'} kind Event to ignore.
+   */
   #mute(kind) {
     this.ignoreUntil[kind] = now() + IGNORE_MS;
   }
 
+  /**
+   * Applies a remote command to mpv, compensating the latency when playing.
+   *
+   * @param {object} peer Member who sent it.
+   * @param {{ kind: string, pause: boolean, pos: number, at: number }} m Validated command.
+   */
   async #apply(peer, m) {
     const p = this.player;
-    if (!p.proc || !p.sock) return; // mpv n'est pas ouvert chez nous
+    if (!p.proc || !p.sock) return; // mpv is not open here
 
     const clock = this.clocks.get(peer.id);
 
-    // on retient l'état de la room : c'est la référence d'un invité verrouillé
+    // Remember the room's state: it is the reference of a locked guest
     this.reference = {
       pos: m.pos,
       pause: m.pause,
       at: !m.pause && clock?.offset !== undefined ? m.at - clock.offset : now(),
     };
 
-    // position attendue maintenant, en compensant la latence si le film tourne
+    // Expected position now, compensating the latency if the movie is playing
     const computeTarget = () => {
       if (m.pause || clock?.offset === undefined) return m.pos;
       const elapsed = (now() - (m.at - clock.offset)) / 1000;
@@ -245,7 +308,7 @@ export class SyncManager extends EventEmitter {
     this.emit("remote", { name: peer.name, kind: m.kind, pos: m.pos });
 
     if (m.pause) {
-      // on fige d'abord, puis on se place sur l'image exacte
+      // Freeze first, then move to the exact frame
       if (needPause) {
         this.#mute("pause");
         await p.setPause(true);
@@ -255,7 +318,7 @@ export class SyncManager extends EventEmitter {
         await p.seek(computeTarget());
       }
     } else {
-      // on se place d'abord, puis on lance
+      // Move first, then play
       if (needSeek) {
         this.#mute("seek");
         await p.seek(computeTarget());
@@ -267,18 +330,19 @@ export class SyncManager extends EventEmitter {
     }
   }
 
-  // --- invité verrouillé : on annule toute commande locale ---
+  // --- Locked guest: every local command is undone ---
 
+  /** Schedules a return to the room's state, shortly after a local action. */
   #enforce() {
     clearTimeout(this.enforceTimer);
     this.enforceTimer = setTimeout(() => {
       this.queue = this.queue
         .then(() => this.#restoreReference())
-        .catch((e) => console.log("[sync] échec:", e.message));
+        .catch((e) => console.log("[sync] failed:", e.message));
     }, ENFORCE_DELAY);
   }
 
-  // ramène mpv sur l'état de la room (pause/lecture + position) s'il en a dévié
+  /** Brings mpv back to the room's state (pause/play and position) if it drifted. */
   async #restoreReference() {
     const p = this.player;
     const ref = this.reference;
@@ -293,7 +357,7 @@ export class SyncManager extends EventEmitter {
     const needSeek = Math.abs(p.state.pos - target) > TOL_LOCKED;
     if (!needPause && !needSeek) return;
 
-    console.log("[sync] commande locale annulée (contrôle réservé au host)");
+    console.log("[sync] local command undone (control reserved to the host)");
 
     if (ref.pause) {
       if (needPause) await p.setPause(true);

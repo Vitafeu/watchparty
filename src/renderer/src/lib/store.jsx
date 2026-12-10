@@ -1,4 +1,7 @@
-// État global de l'interface, alimenté par les événements du processus principal
+/**
+ * @file Global state of the interface, fed by the events of the main process.
+ */
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { translate } from '../../../shared/i18n/index.js'
 import { setFormatLanguage } from './format.js'
@@ -6,6 +9,12 @@ import { setFormatLanguage } from './format.js'
 const api = window.api
 const StoreCtx = createContext(null)
 
+/**
+ * Loads the settings, library, downloads and party state, keeps them up to date, and
+ * provides them with the translation function and notifications.
+ *
+ * @param {{ children: import('react').ReactNode }} props
+ */
 export function StoreProvider ({ children }) {
   const [settings, setSettings] = useState(null)
   const [info, setInfo] = useState(null)
@@ -16,7 +25,7 @@ export function StoreProvider ({ children }) {
   const [toasts, setToasts] = useState([])
   const toastId = useRef(0)
 
-  // langue de l'interface (anglais tant que les réglages ne sont pas chargés)
+  // Interface language (English until the settings are loaded)
   const lang = settings?.ui?.language ?? 'en'
   setFormatLanguage(lang)
   const t = useCallback((key, vars) => translate(lang, key, vars), [lang])
@@ -24,6 +33,7 @@ export function StoreProvider ({ children }) {
     document.documentElement.lang = lang
   }, [lang])
 
+  // Shows a notification ('ok' or 'error'; errors stay longer)
   const toast = useCallback((kind, text) => {
     const id = ++toastId.current
     setToasts((t) => [...t.slice(-3), { id, kind, text }])
@@ -59,12 +69,17 @@ export function StoreProvider ({ children }) {
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>
 }
 
+/** @returns {object} Global state: `api`, `t`, `lang`, `settings`, `library`, `downloads`, `party`, `player`, `toast`... */
 export const useStore = () => useContext(StoreCtx)
 
-/** Fonction de traduction de la langue courante */
+/** @returns {(key: string, vars?: object) => string} Translation function of the current language. */
 export const useT = () => useContext(StoreCtx).t
 
-/** Exécute une action asynchrone en affichant l'erreur éventuelle */
+/**
+ * Runs an async action, showing its error (or a success text) as a notification.
+ *
+ * @returns {[(fn: () => Promise<*>, okText?: string) => Promise<*>, boolean]} `run` and the busy state.
+ */
 export function useAction () {
   const { toast } = useStore()
   const [busy, setBusy] = useState(false)

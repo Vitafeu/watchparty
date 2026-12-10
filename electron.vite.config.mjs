@@ -1,10 +1,14 @@
+/**
+ * @file Build configuration of the three parts of the app (main, preload, renderer).
+ */
+
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import { resolve } from 'node:path'
 
-// Politique de sécurité de l'interface : aucun script externe ni inline,
-// images seulement locales ou depuis TMDB. Ajoutée au build uniquement
-// (en dev, Vite a besoin de scripts inline pour le rechargement à chaud).
+// Content security policy of the interface: no external or inline script, images only
+// local or from TMDB. Added to the production build only (in development, Vite needs
+// inline scripts for hot reloading).
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
@@ -20,6 +24,11 @@ const CSP = [
   "form-action 'none'"
 ].join('; ')
 
+/**
+ * Vite plugin that injects the CSP into index.html at build time.
+ *
+ * @returns {import('vite').Plugin} Plugin.
+ */
 function csp () {
   return {
     name: 'watchparty-csp',
@@ -36,7 +45,7 @@ export default defineConfig({
   preload: {
     build: {
       externalizeDeps: true,
-      // preload en CommonJS : obligatoire avec sandbox: true
+      // CommonJS preload: required with sandbox: true
       rolldownOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } }
     }
   },

@@ -1,3 +1,7 @@
+/**
+ * @file Home page: a featured movie and rows of TMDB movies (or a setup hint without a key).
+ */
+
 import { useEffect, useState } from 'react'
 import { useStore } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
@@ -6,6 +10,7 @@ import { Poster, PosterRow } from '../components/Poster.jsx'
 import { Empty, Loading } from '../components/ui.jsx'
 import { IconPlay, IconSearch, IconSettings, IconGlobe } from '../components/Icons.jsx'
 
+/** Home page. */
 export default function Home () {
   const { api, settings, library, t } = useStore()
   const { navigate } = useRouter()

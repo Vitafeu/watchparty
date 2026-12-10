@@ -1,14 +1,23 @@
-// Outils communs aux deux usages de WebTorrent (téléchargements solo et watchparty)
+/**
+ * @file Helpers shared by both uses of WebTorrent (solo downloads and watch party).
+ */
 
 import fs from 'node:fs'
 import path from 'node:path'
 
+/** Extensions of the files that can be "the movie". */
 export const VIDEO_EXT = /\.(mkv|mp4|avi|mov|webm|m4v|ts|wmv)$/i
-// caractères que le stockage de WebTorrent retire des noms de fichiers (filename-reserved-regex)
+// Characters that WebTorrent's storage strips from file names (filename-reserved-regex)
 const RESERVED_RE = /[<>:"/\\|?*\u0000-\u001F]/g
 const MAX_FILES = 5000
 
-// destroy() selon les versions : callback ou promesse. Garde-fou de 3 s si rien ne revient.
+/**
+ * Destroys a WebTorrent client or torrent and waits for it. Depending on the version,
+ * `destroy()` takes a callback or returns a promise; a 3 s safety net covers neither.
+ *
+ * @param {{ destroy: Function, destroyed?: boolean }} obj Client or torrent.
+ * @returns {Promise<void>} Resolves once destroyed (immediately if it already is).
+ */
 export function destroyAsync (obj) {
   if (obj?.destroyed) return Promise.resolve()
   return new Promise((resolve) => {
@@ -26,7 +35,12 @@ export function destroyAsync (obj) {
   })
 }
 
-/** Premier élément du chemin des fichiers : le dossier du torrent, ou le fichier s'il est seul */
+/**
+ * First element of the files' path: the torrent's folder, or the file if it is alone.
+ *
+ * @param {{ files?: Array<{ path: string }> }} torrent Torrent with its metadata.
+ * @returns {string|null} Name as written on disk, or null without files.
+ */
 export function topLevelName (torrent) {
   const files = torrent.files ?? []
   if (!files.length) return null
@@ -35,11 +49,14 @@ export function topLevelName (torrent) {
 }
 
 /**
- * À appeler sur l'événement 'metadata', avant que le moindre octet soit écrit.
- * Refuse un torrent qui écraserait des fichiers existants du dossier, un nom caché
- * (comme .watchparty, où sont rangées les fiches) ou un torrent sans vidéo.
- * @param ownedRoot nom déjà enregistré pour ce même torrent (reprise) : collision autorisée
- * @returns {{ key: string, vars?: object } | null} problème (clé de traduction) ou null
+ * To be called on the 'metadata' event, before a single byte is written.
+ * Refuses a torrent that would overwrite existing files in the folder, that has a hidden
+ * name (such as `.watchparty`, where the records are kept), or that has no video.
+ *
+ * @param {{ files: Array<{ path: string, name: string }> }} torrent Torrent with its metadata.
+ * @param {string} dir Folder the torrent will be written to.
+ * @param {string|null} [ownedRoot] Name already recorded for this same torrent (resume): a collision is allowed.
+ * @returns {{ key: string, vars?: object }|null} Problem (translation key), or null if the torrent is fine.
  */
 export function targetProblem (torrent, dir, ownedRoot = null) {
   const top = topLevelName(torrent)
@@ -51,12 +68,22 @@ export function targetProblem (torrent, dir, ownedRoot = null) {
   return null
 }
 
-/** Chemins relatifs de tous les fichiers du torrent (pour les supprimer un par un) */
+/**
+ * Relative paths of every file of the torrent (to delete them one by one later).
+ *
+ * @param {{ files?: Array<{ path: string }> }} torrent Torrent with its metadata.
+ * @returns {string[]} Paths, capped to a maximum count.
+ */
 export function torrentFiles (torrent) {
   return (torrent.files ?? []).slice(0, MAX_FILES).map((f) => f.path)
 }
 
-// Le film = le plus gros fichier vidéo du torrent ; on ne télécharge que lui
+/**
+ * The movie is the largest video file of the torrent; only that file is downloaded.
+ *
+ * @param {{ files: object[] }} torrent Torrent with its metadata.
+ * @returns {object|null} Selected WebTorrent file, or null if the torrent has no video.
+ */
 export function pickMainFile (torrent) {
   const videos = torrent.files.filter((f) => VIDEO_EXT.test(f.name))
   if (!videos.length) return null

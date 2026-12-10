@@ -1,14 +1,20 @@
-// Fenêtre principale, verrouillée : pas de navigation, pas de nouvelle fenêtre,
-// aucune permission web.
+/**
+ * @file Main window, locked down: no navigation, no new windows, no web permissions.
+ */
 
 import { BrowserWindow, session } from 'electron'
 import path from 'node:path'
 
-// dossier de out/main une fois compilé
+// Folder of out/main once built
 const here = import.meta.dirname
 
+/**
+ * Creates the main window and loads the interface (dev server or built files).
+ *
+ * @returns {Electron.BrowserWindow} The window, shown once its first frame is ready.
+ */
 export function createMainWindow () {
-  // aucune permission web, sauf copier le code de la room dans le presse-papiers
+  // No web permission, except copying the room code to the clipboard
   const allowed = (perm) => perm === 'clipboard-sanitized-write'
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed(perm)))
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed(perm))
@@ -36,6 +42,7 @@ export function createMainWindow () {
 
   win.once('ready-to-show', () => win.show())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // The interface is a single page: any other URL is refused
   const stay = (e, url) => {
     if (url !== win.webContents.getURL()) e.preventDefault()
   }

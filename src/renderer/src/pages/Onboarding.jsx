@@ -1,4 +1,7 @@
-// Premier lancement : langue et avertissement, dossier, sources, TMDB, préférences
+/**
+ * @file First launch: language and notice, folder, sources, TMDB, preferences.
+ */
+
 import { useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { LANGUAGES } from '../../../shared/i18n/index.js'
@@ -8,7 +11,7 @@ import { IconFolder, IconCheck, IconGlobe } from '../components/Icons.jsx'
 
 const STEPS = 5
 
-/** Choix de la langue de l'application */
+/** Language picker of the app (saved at once). */
 export function LanguageSelect () {
   const { api, settings, setSettings, t } = useStore()
   const [run] = useAction()
@@ -27,6 +30,11 @@ export function LanguageSelect () {
   )
 }
 
+/**
+ * TMDB key field, tested before being saved.
+ *
+ * @param {{ compact?: boolean }} props Shorter version for the settings page.
+ */
 export function TmdbKeyField ({ compact = false }) {
   const { api, settings, setSettings, toast, t } = useStore()
   const [key, setKey] = useState('')
@@ -72,12 +80,13 @@ export function TmdbKeyField ({ compact = false }) {
   )
 }
 
+/** First-launch wizard. */
 export default function Onboarding () {
   const { api, settings, setSettings, t } = useStore()
   const [step, setStep] = useState(0)
   const [agreed, setAgreed] = useState(false)
   const [nickname, setNickname] = useState(settings.party.nickname)
-  const [audio, setAudio] = useState(null) // null = valeur des réglages (suit la langue choisie)
+  const [audio, setAudio] = useState(null) // null = value from the settings (follows the chosen language)
   const [run, busy] = useAction()
   const audioLang = audio ?? settings.prefs.audioLang
 
@@ -152,6 +161,13 @@ export default function Onboarding () {
   )
 }
 
+/**
+ * Preferred audio language.
+ *
+ * @param {object} props
+ * @param {string} props.value `en`, `fr`, `orig` or `any`.
+ * @param {(value: string) => void} props.onChange Called with the new value.
+ */
 export function AudioLangSelect ({ value, onChange }) {
   const { t } = useStore()
   return (

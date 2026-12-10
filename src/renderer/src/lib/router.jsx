@@ -1,8 +1,16 @@
-// Navigation minimaliste : une pile de routes { name, params }
+/**
+ * @file Minimal navigation: a stack of `{ name, params }` routes.
+ */
+
 import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 
 const RouterCtx = createContext(null)
 
+/**
+ * Provides the current route, `navigate(name, params, { replace })` and `back()`.
+ *
+ * @param {{ children: import('react').ReactNode }} props
+ */
 export function RouterProvider ({ children }) {
   const [stack, setStack] = useState([{ name: 'home', params: {} }])
 
@@ -10,7 +18,7 @@ export function RouterProvider ({ children }) {
     setStack((s) => {
       const next = { name, params }
       if (replace) return [...s.slice(0, -1), next]
-      // un clic sur un onglet de la barre latérale repart de zéro
+      // A click on a sidebar entry starts from scratch
       if (['home', 'search', 'library', 'downloads', 'party', 'settings'].includes(name) && !params.keep) return [next]
       return [...s, next].slice(-30)
     })
@@ -23,4 +31,5 @@ export function RouterProvider ({ children }) {
   return <RouterCtx.Provider value={value}>{children}</RouterCtx.Provider>
 }
 
+/** @returns {{ route: { name: string, params: object }, canGoBack: boolean, navigate: Function, back: Function }} Router. */
 export const useRouter = () => useContext(RouterCtx)

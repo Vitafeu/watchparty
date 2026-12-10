@@ -1,4 +1,4 @@
-// English (default language)
+/** @file English dictionary (default language, reference for the other languages). */
 export default {
   // common
   'common.add': 'Add',

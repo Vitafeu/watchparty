@@ -1,5 +1,9 @@
-// Toutes les fonctions accessibles depuis l'interface. Chaque entrée est validée ici :
-// l'interface ne passe jamais de chemin de fichier ni d'URL arbitraire.
+/**
+ * @file Every function the interface can call.
+ *
+ * Each input is validated here: the interface never passes a file path or an
+ * arbitrary URL, only identifiers (info hashes, result ids, source ids).
+ */
 
 import { ipcMain, dialog, shell, app } from 'electron'
 import fs from 'node:fs/promises'
@@ -13,13 +17,33 @@ import { t } from './i18n.js'
 const HASH_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/
 const EXTERNAL_HOSTS = new Set(['www.themoviedb.org', 'themoviedb.org', 'github.com', 'wiki.servarr.com', 'prowlarr.com'])
 
+/**
+ * Keeps a value only if it is a string, truncated to a maximum length.
+ *
+ * @param {*} v Value from the interface.
+ * @param {number} [max=500] Maximum length.
+ * @returns {string} The string, or `''` for any other type.
+ */
 const str = (v, max = 500) => (typeof v === 'string' ? v.slice(0, max) : '')
+
+/**
+ * Checks that a value is a torrent info hash (v1 or v2, lowercase hex).
+ *
+ * @param {*} v Value from the interface.
+ * @returns {string} The info hash.
+ * @throws {Error} If the value is not a valid info hash.
+ */
 const hash = (v) => {
   if (typeof v !== 'string' || !HASH_RE.test(v)) throw new Error(t('err.invalidId'))
   return v
 }
 
-/** Film venant de l'interface : on ne garde que les champs utiles */
+/**
+ * Movie sent by the interface: only the useful fields are kept, with their types checked.
+ *
+ * @param {object} [m] Movie as displayed by the interface (TMDB data).
+ * @returns {{ tmdbId: number|null, title: string, originalTitle: string, year: number|null, imdbId: string|null, overview: string, posterPath: string|null, backdropPath: string|null, rating: number|null }} Clean movie.
+ */
 function movieArg (m = {}) {
   return {
     tmdbId: Number.isInteger(m.id) ? m.id : Number.isInteger(m.tmdbId) ? m.tmdbId : null,
@@ -34,11 +58,23 @@ function movieArg (m = {}) {
   }
 }
 
+/**
+ * Registers every IPC handler.
+ *
+ * Each handler answers `{ ok: true, data }` or `{ ok: false, error }` (readable message),
+ * which the preload script turns back into a value or an exception.
+ *
+ * @param {object} ctx Services: `settings`, `library`, `downloads`, `sources`, `tmdb`, `party`, `player`, and `getWin()`.
+ */
 export function registerIpc (ctx) {
   const { settings, library, downloads, sources, tmdb, party, player, getWin } = ctx
 
-  // Seule la page de l'app, dans la fenêtre principale, peut appeler le processus principal
+  // Only the app page, in the main window, may call the main process
   const devUrl = process.env.ELECTRON_RENDERER_URL
+  /**
+   * @param {Electron.IpcMainInvokeEvent} e Incoming call.
+   * @returns {boolean} True if the call comes from the main frame of the app window.
+   */
   const trusted = (e) => {
     const w = getWin()
     if (!w || w.isDestroyed() || e.sender !== w.webContents) return false
@@ -48,11 +84,17 @@ export function registerIpc (ctx) {
     return devUrl ? url.startsWith(devUrl) : url.startsWith('file://')
   }
 
-  // les erreurs remontent à l'interface avec un message lisible
+  // Errors reach the interface as a readable message
+  /**
+   * Registers a handler wrapped with the sender check and error conversion.
+   *
+   * @param {string} channel IPC channel.
+   * @param {(...args: any[]) => any} fn Implementation; may be async and may throw.
+   */
   const handle = (channel, fn) =>
     ipcMain.handle(channel, async (e, ...args) => {
       if (!trusted(e)) {
-        console.log(`[ipc] ${channel}: appel refusé (expéditeur inconnu)`)
+        console.log(`[ipc] ${channel}: call refused (unknown sender)`)
         return { ok: false, error: t('err.forbidden') }
       }
       try {
@@ -63,7 +105,7 @@ export function registerIpc (ctx) {
       }
     })
 
-  // --- app ---
+  // --- App ---
   handle('app:info', () => {
     const scr = currentScreen(getWin())
     return {
@@ -76,13 +118,13 @@ export function registerIpc (ctx) {
   })
   handle('app:openExternal', (url) => {
     const u = new URL(str(url, 2000))
-    // sites connus en https, ou l'interface locale de Prowlarr
+    // Known https sites, or the local Prowlarr interface
     const local = ['localhost', '127.0.0.1'].includes(u.hostname) && /^https?:$/.test(u.protocol)
     if (!local && (u.protocol !== 'https:' || !EXTERNAL_HOSTS.has(u.hostname))) throw new Error(t('err.linkNotAllowed'))
     return shell.openExternal(u.href)
   })
 
-  // --- réglages ---
+  // --- Settings ---
   handle('settings:get', () => settings.publicView())
   handle('settings:update', (patch) => {
     const out = settings.update(patch)
@@ -102,7 +144,7 @@ export function registerIpc (ctx) {
     return settings.publicView()
   })
 
-  // --- sources ---
+  // --- Sources ---
   handle('sources:detect', (input, apiKey) => sources.detect(str(input, 2000), { apiKey: str(apiKey, 200) }))
   handle('sources:add', (def) => {
     settings.addSource({
@@ -129,10 +171,10 @@ export function registerIpc (ctx) {
     const r = await sources.connectProwlarr({ url: str(opts?.url, 300), apiKey: str(opts?.apiKey, 100) })
     return { ...r, settings: settings.publicView() }
   })
-  // fenêtre visible pour passer soi-même une vérification anti-robot
+  // Visible window, so the user can pass an anti-bot check themselves
   handle('sources:openSite', (url) => openVisible(normalizeUrl(str(url, 2000)).href, getWin()))
 
-  // --- catalogue (TMDB) ---
+  // --- Catalog (TMDB) ---
   handle('catalog:home', () => tmdb.home())
   handle('catalog:search', (q) => tmdb.search(str(q, 200)))
   handle('catalog:movie', (id) => {
@@ -142,16 +184,16 @@ export function registerIpc (ctx) {
   })
   handle('catalog:testKey', (key) => tmdb.test(str(key, 400).trim()))
 
-  // --- releases ---
+  // --- Releases ---
   handle('releases:forMovie', (movie) => releasesForMovie(ctx, movieArg(movie)))
   handle('releases:search', (q) => releasesForQuery(ctx, str(q, 200)))
 
-  // --- téléchargements ---
+  // --- Downloads ---
   handle('downloads:start', async (resultId, movie) => {
     const r = sources.get(str(resultId, 64))
     if (!r) throw new Error(t('err.resultExpired'))
     const src = await sources.resolve(str(resultId, 64))
-    // sans fiche TMDB : titre et année tirés du nom de la release
+    // Without a TMDB page: title and year are taken from the release name
     const parsed = parseRelease(r.name)
     const meta = movie ? movieArg(movie) : { title: parsed.title || r.name, year: parsed.year }
     return downloads.start(src, {
@@ -164,7 +206,7 @@ export function registerIpc (ctx) {
   handle('downloads:remove', (ih, deleteFiles) => downloads.remove(hash(ih), !!deleteFiles))
   handle('downloads:snapshot', () => downloads.snapshot())
 
-  // --- librairie ---
+  // --- Library ---
   handle('library:list', () => library.list())
   handle('library:play', async (ih) => {
     hash(ih)
@@ -183,7 +225,14 @@ export function registerIpc (ctx) {
   handle('library:openFolder', () => shell.openPath(settings.get().downloadDir))
   handle('library:disk', () => library.diskUsage())
 
-  // --- watchparty ---
+  // --- Watch party ---
+  /**
+   * Validates where a watch party movie comes from.
+   *
+   * @param {object|null} from `{ type: 'result'|'library'|'magnet', ... }` from the interface.
+   * @returns {object|null} Clean description, or null for an empty room.
+   * @throws {Error} If the type is unknown or a field is invalid.
+   */
   const partyFrom = (from) => {
     if (!from) return null
     if (from.type === 'result') return { type: 'result', resultId: str(from.resultId, 64), movie: from.movie ? movieArg(from.movie) : null }
@@ -207,7 +256,12 @@ export function registerIpc (ctx) {
   handle('party:chat', (text) => party.chatSend(str(text, 500)))
   handle('party:watch', () => party.watch())
 
-  // --- lecteur ---
+  // --- Player ---
+  /**
+   * Refuses playback commands when the host keeps control in a watch party.
+   *
+   * @throws {Error} If the user is a guest and guests may not control playback.
+   */
   const guard = () => {
     if (party.active && !party.canControl()) throw new Error(t('err.hostControl'))
   }

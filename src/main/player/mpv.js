@@ -1,3 +1,7 @@
+/**
+ * @file mpv player driven over its JSON IPC socket.
+ */
+
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { StringDecoder } from 'node:string_decoder'
@@ -8,7 +12,11 @@ import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { t } from '../i18n.js'
 
-// 1) variable d'environnement, 2) mpv embarqué dans l'app, 3) mpv du système
+/**
+ * Finds the mpv binary: 1) environment variable, 2) mpv bundled with the app, 3) system mpv.
+ *
+ * @returns {string} Path or command name.
+ */
 function resolveMpv () {
   if (process.env.WATCHPARTY_MPV) return process.env.WATCHPARTY_MPV
   const exe = process.platform === 'win32' ? 'mpv.exe' : 'mpv'
@@ -21,9 +29,13 @@ function resolveMpv () {
 
 const MPV_BIN = resolveMpv()
 
-// Environnement du processus mpv (Linux) :
-// - on retire les variables laissées par une AppImage (APPDIR, LD_LIBRARY_PATH...)
-// - si mpv est embarqué avec un dossier lib/, on le déclare pour ce processus seulement
+/**
+ * Environment of the mpv process. On Linux, the variables left by an AppImage
+ * (APPDIR, LD_LIBRARY_PATH...) are removed, and a bundled `lib/` folder is declared for
+ * this process only.
+ *
+ * @returns {NodeJS.ProcessEnv} Environment.
+ */
 function buildEnv () {
   if (process.platform !== 'linux') return process.env
 
@@ -41,13 +53,12 @@ function buildEnv () {
   return env
 }
 
-// options supplémentaires pour tester, ex. WATCHPARTY_MPV_ARGS="--hwdec=no --vo=x11"
+// Extra options for testing, e.g. WATCHPARTY_MPV_ARGS="--hwdec=no --vo=x11"
 const EXTRA_ARGS = (process.env.WATCHPARTY_MPV_ARGS || '').split(/\s+/).filter(Boolean)
 const TAIL_LINES = 25
 
-// Verrouillage des commandes de lecture : section d'entrées exclusive qui remplace
-// tous les raccourcis par défaut. On ne garde que ce qui est propre à chacun
-// (plein écran, audio, sous-titres, volume) et la fermeture de la fenêtre.
+// Playback lock: an exclusive input section that replaces every default shortcut.
+// Only what is personal is kept (fullscreen, audio, subtitles, volume) and closing the window.
 const LOCK_SECTION = 'watchparty-lock'
 const LOCK_BINDINGS = [
   'CLOSE_WIN quit',
@@ -66,13 +77,19 @@ const LOCK_BINDINGS = [
   'WHEEL_DOWN add volume -2'
 ].join('\n')
 
-console.log('[mpv] binaire:', MPV_BIN)
+console.log('[mpv] binary:', MPV_BIN)
 
-// Le socket de commande de mpv accepte aussi la commande « run » (lancer un programme) :
-// il doit être inaccessible aux autres utilisateurs et impossible à créer d'avance.
-// Linux : dossier privé (XDG_RUNTIME_DIR, sinon un dossier temporaire en 0700) et nom aléatoire.
-// Windows : tube nommé au nom aléatoire.
 let privateDir = null
+
+/**
+ * New path for mpv's command socket. The socket also accepts the "run" command
+ * (launch a program), so it must be unreachable by other users and impossible to
+ * create in advance.
+ * Linux: private folder (XDG_RUNTIME_DIR, otherwise a 0700 temporary folder) and random name.
+ * Windows: named pipe with a random name.
+ *
+ * @returns {string} Socket path or pipe name.
+ */
 function newSockPath () {
   const id = crypto.randomBytes(12).toString('hex')
   if (process.platform === 'win32') return `\\\\.\\pipe\\watchparty-mpv-${id}`
@@ -90,6 +107,18 @@ function newSockPath () {
 
 const OBSERVED = ['pause', 'time-pos', 'duration', 'paused-for-cache', 'eof-reached']
 
+/**
+ * A single mpv window, reused from one movie to the next.
+ *
+ * @fires MpvPlayer#state `{ pause, pos, duration, buffering, ended }`, about 4 times per second.
+ * @fires MpvPlayer#pause With the new pause state.
+ * @fires MpvPlayer#seek When mpv starts a seek.
+ * @fires MpvPlayer#playback-restart With the position, once a seek is done.
+ * @fires MpvPlayer#buffering With the buffering state.
+ * @fires MpvPlayer#ready When the IPC connection is open.
+ * @fires MpvPlayer#close When mpv exits.
+ * @fires MpvPlayer#error With a readable message.
+ */
 export class MpvPlayer extends EventEmitter {
   constructor () {
     super()
@@ -98,17 +127,21 @@ export class MpvPlayer extends EventEmitter {
     this.reqId = 0
     this.pending = new Map()
     this.lastEmit = 0
-    this.locked = false // état voulu
-    this.lockApplied = false // état réellement appliqué dans mpv
+    this.locked = false // wanted state
+    this.lockApplied = false // state actually applied in mpv
     this.state = { pause: true, pos: 0, duration: 0, buffering: false, ended: false }
     this.sockPath = null
   }
 
-  // Ouvre un fichier (en pause). Réutilise la fenêtre mpv si elle existe déjà.
-  // title : nom affiché dans la fenêtre au lieu du nom de fichier
+  /**
+   * Opens a file, paused. Reuses the mpv window if it already exists.
+   *
+   * @param {string} file Absolute path of the video.
+   * @param {{ title?: string }} [opts] Name shown in the window instead of the file name.
+   */
   async open (file, { title } = {}) {
     const mediaTitle = typeof title === 'string' ? title.slice(0, 200) : ''
-    if (this.proc && !this.sock) return // mpv est en train de démarrer
+    if (this.proc && !this.sock) return // mpv is starting
     if (this.proc && this.sock) {
       await this.command('loadfile', file, 'replace')
       await this.command('set_property', 'force-media-title', mediaTitle).catch(() => {})
@@ -118,33 +151,59 @@ export class MpvPlayer extends EventEmitter {
     this.#spawn(file, mediaTitle)
   }
 
+  /** @returns {boolean} True while mpv is running. */
   get isOpen () {
     return !!this.proc
   }
 
+  /**
+   * @param {boolean} pause True to pause, false to play.
+   * @returns {Promise<*>} mpv's answer.
+   */
   setPause (pause) {
     return this.command('set_property', 'pause', !!pause)
   }
 
+  /**
+   * @param {number} seconds Absolute position.
+   * @returns {Promise<*>} mpv's answer.
+   */
   seek (seconds) {
     return this.command('seek', seconds, 'absolute+exact')
   }
 
+  /**
+   * @param {number} delta Seconds forward (positive) or back (negative).
+   * @returns {Promise<*>} mpv's answer.
+   */
   seekRelative (delta) {
     return this.command('seek', delta, 'relative+exact')
   }
 
-  // Verrouille (ou non) les commandes de lecture dans la fenêtre mpv.
-  // S'applique tout de suite si mpv est ouvert, sinon à sa prochaine connexion.
+  /**
+   * Locks (or unlocks) the playback controls in the mpv window. Applied at once if mpv is
+   * open, otherwise on its next connection.
+   *
+   * @param {boolean} locked True to lock.
+   * @returns {Promise<void>}
+   */
   setInputLocked (locked) {
     this.locked = !!locked
     return this.#applyLock()
   }
 
+  /** Closes mpv. */
   quit () {
     this.proc?.kill()
   }
 
+  /**
+   * Sends a command to mpv.
+   *
+   * @param {...*} args Command name and arguments, e.g. `('seek', 10, 'relative')`.
+   * @returns {Promise<*>} `data` of mpv's answer.
+   * @throws {Error} If mpv is not ready or answers with an error.
+   */
   command (...args) {
     return new Promise((resolve, reject) => {
       if (!this.sock) return reject(new Error(t('player.notReady')))
@@ -154,10 +213,14 @@ export class MpvPlayer extends EventEmitter {
     })
   }
 
+  /**
+   * @param {object} obj JSON message, written as one line on the socket.
+   */
   #write (obj) {
     this.sock.write(JSON.stringify(obj) + '\n')
   }
 
+  /** Applies the wanted lock state in mpv, retrying if it changed in the meantime. */
   async #applyLock () {
     if (!this.sock || this.locked === this.lockApplied) return
     const locked = this.locked
@@ -169,22 +232,28 @@ export class MpvPlayer extends EventEmitter {
         await this.command('disable-section', LOCK_SECTION)
       }
       this.lockApplied = locked
-      console.log('[mpv] commandes de lecture', locked ? 'verrouillées' : 'déverrouillées')
+      console.log('[mpv] playback controls', locked ? 'locked' : 'unlocked')
     } catch (e) {
-      console.log('[mpv] verrouillage impossible:', e.message)
+      console.log('[mpv] cannot lock:', e.message)
     }
 
-    // barre de contrôle à l'écran, en essayant seulement (selon la version de mpv)
+    // On-screen controller, best effort only (depends on the mpv version)
     try {
       await this.command('set_property', 'osc', !locked)
     } catch {}
 
-    // l'état voulu a changé pendant ce temps : on recommence
+    // The wanted state changed in the meantime: start again
     if (this.sock && this.locked !== this.lockApplied && this.locked !== locked) {
       return this.#applyLock()
     }
   }
 
+  /**
+   * Starts mpv on a file.
+   *
+   * @param {string} file Absolute path of the video.
+   * @param {string} [mediaTitle] Title shown in the window.
+   */
   #spawn (file, mediaTitle = '') {
     this.sockPath = newSockPath()
 
@@ -198,7 +267,7 @@ export class MpvPlayer extends EventEmitter {
       '--pause=yes',
       '--keep-open=yes',
       '--hwdec=auto-safe',
-      // aucun accès réseau ni playlist exotique depuis un fichier téléchargé
+      // No network access or unusual playlist from a downloaded file
       '--ytdl=no',
       '--load-unsafe-playlists=no',
       '--title=${media-title} — WatchParty',
@@ -208,7 +277,7 @@ export class MpvPlayer extends EventEmitter {
       '--',
       file
     ]
-    console.log('[mpv] lancement:', MPV_BIN, args.join(' '))
+    console.log('[mpv] launching:', MPV_BIN, args.join(' '))
 
     const proc = spawn(MPV_BIN, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -216,7 +285,7 @@ export class MpvPlayer extends EventEmitter {
     })
     this.proc = proc
 
-    // on garde les dernières lignes de sortie pour expliquer un éventuel plantage
+    // Keep the last output lines to explain a possible crash
     const tail = []
     const collect = (data) => {
       for (const line of data.toString().split(/\r?\n/)) {
@@ -243,7 +312,7 @@ export class MpvPlayer extends EventEmitter {
 
     proc.on('exit', (code, signal) => {
       if (this.proc !== proc) return
-      // fermeture volontaire (signal) ou normale (code 0) : rien à signaler
+      // Closed on purpose (signal) or normally (code 0): nothing to report
       if (!signal && code !== 0) {
         this.emit('error', t('player.exited', { code }) + '\n' + (tail.join('\n') || t('player.noMessage')))
       } else if (!this.sock && !signal) {
@@ -255,7 +324,12 @@ export class MpvPlayer extends EventEmitter {
     this.#connect(proc)
   }
 
-  // mpv met un moment à créer son socket : on réessaie jusqu'à 5 s
+  /**
+   * Connects to mpv's socket; mpv takes a moment to create it, so this retries for up to 5 s.
+   *
+   * @param {import('node:child_process').ChildProcess} proc mpv process.
+   * @param {number} [attempt=0] Attempt number.
+   */
   #connect (proc, attempt = 0) {
     if (this.proc !== proc) return
     const sock = net.connect(this.sockPath)
@@ -273,6 +347,11 @@ export class MpvPlayer extends EventEmitter {
     })
   }
 
+  /**
+   * Starts reading mpv's messages and observing the playback properties.
+   *
+   * @param {import('node:net').Socket} sock Connected socket.
+   */
   #onConnected (sock) {
     this.sock = sock
     const decoder = new StringDecoder('utf8')
@@ -292,14 +371,17 @@ export class MpvPlayer extends EventEmitter {
       this.#write({ command: ['observe_property', i + 1, name] })
     })
 
-    // si le contrôle est réservé au host, on verrouille dès l'ouverture
+    // If control is reserved to the host, lock right away
     this.#applyLock()
 
     this.emit('ready')
   }
 
+  /**
+   * @param {object} msg Message from mpv: a command answer or an event.
+   */
   #onMessage (msg) {
-    // réponse à une commande
+    // Answer to a command
     if (msg.request_id !== undefined) {
       const p = this.pending.get(msg.request_id)
       if (p) {
@@ -310,12 +392,18 @@ export class MpvPlayer extends EventEmitter {
       return
     }
 
-    // événement
+    // Event
     if (msg.event === 'property-change') this.#onProperty(msg.name, msg.data)
     else if (msg.event === 'seek') this.emit('seek')
     else if (msg.event === 'playback-restart') this.emit('playback-restart', this.state.pos)
   }
 
+  /**
+   * Updates the state from an observed property.
+   *
+   * @param {string} name Property name.
+   * @param {*} value New value.
+   */
   #onProperty (name, value) {
     const s = this.state
     let force = false
@@ -338,7 +426,7 @@ export class MpvPlayer extends EventEmitter {
       force = true
     }
 
-    // la position arrive à chaque image : on limite à ~4 mises à jour par seconde
+    // The position arrives on every frame: limit to about 4 updates per second
     const now = Date.now()
     if (force || now - this.lastEmit >= 250) {
       this.lastEmit = now
@@ -346,6 +434,7 @@ export class MpvPlayer extends EventEmitter {
     }
   }
 
+  /** Forgets the process and socket after mpv exits, and emits `close`. */
   #cleanup () {
     const sock = this.sock
     this.proc = null

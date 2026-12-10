@@ -1,18 +1,27 @@
-// Extraction générique de résultats sur une page de recherche de site torrent.
-// Aucune règle par site : on reconnaît des structures (liens magnet, tableaux
-// avec colonnes seed/leech, cartes) et on en tire titre, taille, seeders, leechers.
-// Module pur (cheerio uniquement), testé dans test/scrape.test.js
+/**
+ * @file Generic extraction of results from the search page of a torrent site.
+ *
+ * There are no per-site rules: structures are recognized (magnet links, tables with
+ * seed/leech columns, cards) and the title, size, seeders and leechers are read from them.
+ * Pure module (cheerio only), tested in `test/scrape.test.js`.
+ */
 
 import * as cheerio from 'cheerio'
 import { parseSize, parseCount, normalizeTitle } from '../../media/release.js'
 import { magnetName, infoHashFromMagnet } from '../magnet.js'
 
+// Column headers and hints of a release name
 const SEED_RE = /^(seed(s|ers?)?|se|s|sources?|↑|up)$/i
 const LEECH_RE = /^(leech(ers?|s)?|le|l|peers?|clients?|↓|down|dl)$/i
 const SIZE_HDR_RE = /^(size|taille|tamaño|größe|grosse)$/i
 const RELEASE_HINT = /\b(2160p|1080p|720p|480p|x26[45]|hevc|bluray|web-?dl|webrip|french|multi|vostfr|\d{4})\b/i
 const MAX_RESULTS = 100
 
+/**
+ * @param {string} href Link found on the page.
+ * @param {string} base Address of the page.
+ * @returns {string|null} Absolute http(s) address, or null.
+ */
 function abs (href, base) {
   try {
     const u = new URL(href, base)
@@ -22,11 +31,22 @@ function abs (href, base) {
   }
 }
 
+/**
+ * @param {*} s Text.
+ * @returns {string} Text with whitespace collapsed and trimmed.
+ */
 function clean (s) {
   return String(s ?? '').replace(/\s+/g, ' ').trim()
 }
 
-/** Lien "principal" d'une ligne : celui dont le texte ressemble le plus à un nom de release */
+/**
+ * "Main" link of a row: the one whose text looks most like a release name.
+ *
+ * @param {import('cheerio').CheerioAPI} $ Loaded page.
+ * @param {import('cheerio').Cheerio} $row Row (or card) element.
+ * @param {string} base Address of the page.
+ * @returns {{ text: string, href: string|null }|null} Best link, or null.
+ */
 function mainLink ($, $row, base) {
   let best = null
   let bestScore = -1
@@ -46,6 +66,12 @@ function mainLink ($, $row, base) {
   return best
 }
 
+/**
+ * @param {import('cheerio').CheerioAPI} $ Loaded page.
+ * @param {import('cheerio').Cheerio} $row Row element.
+ * @param {string} base Address of the page.
+ * @returns {string|null} Link to a .torrent file in the row, or null.
+ */
 function torrentLink ($, $row, base) {
   let url = null
   $row.find('a[href]').each((_, a) => {
@@ -58,7 +84,13 @@ function torrentLink ($, $row, base) {
   return url
 }
 
-/** Correspondance colonne -> rôle d'après l'en-tête du tableau */
+/**
+ * Column -> role mapping, read from the table header.
+ *
+ * @param {import('cheerio').CheerioAPI} $ Loaded page.
+ * @param {import('cheerio').Cheerio} $table Table element.
+ * @returns {{ seeders?: number, leechers?: number, size?: number }} Column index of each role.
+ */
 function headerMap ($, $table) {
   let $head = $table.find('thead tr').first()
   if (!$head.length) $head = $table.find('tr').first()
@@ -72,17 +104,24 @@ function headerMap ($, $table) {
   return map
 }
 
-/** Lit seeders / leechers / taille d'une ligne */
+/**
+ * Reads the seeders, leechers and size of a row.
+ *
+ * @param {import('cheerio').CheerioAPI} $ Loaded page.
+ * @param {import('cheerio').Cheerio} $row Row element.
+ * @param {object} [map] Column mapping from {@link headerMap}.
+ * @returns {{ seeders: number|null, leechers: number|null, size: number }} Numbers found.
+ */
 function rowNumbers ($, $row, map = {}) {
   const out = { seeders: null, leechers: null, size: 0 }
   const cells = $row.children('td,th')
 
-  // 1) en-tête du tableau
+  // 1) Table header
   if (map.seeders !== undefined) out.seeders = parseCount(cells.eq(map.seeders).text())
   if (map.leechers !== undefined) out.leechers = parseCount(cells.eq(map.leechers).text())
   if (map.size !== undefined) out.size = parseSize(cells.eq(map.size).text())
 
-  // 2) classes CSS explicites
+  // 2) Explicit CSS classes
   if (!Number.isFinite(out.seeders)) {
     const el = $row.find('[class*="seed" i]').filter((_, e) => Number.isFinite(parseCount($(e).text()))).first()
     if (el.length) out.seeders = parseCount(el.text())
@@ -92,7 +131,7 @@ function rowNumbers ($, $row, map = {}) {
     if (el.length) out.leechers = parseCount(el.text())
   }
 
-  // 3) taille : premier texte qui ressemble à une taille
+  // 3) Size: first text that looks like a size
   if (!out.size) {
     cells.each((_, c) => {
       const s = parseSize($(c).text())
@@ -101,7 +140,7 @@ function rowNumbers ($, $row, map = {}) {
     if (!out.size) out.size = parseSize($row.text())
   }
 
-  // 4) à défaut : les deux premières cellules purement numériques après la taille
+  // 4) Otherwise: the first two purely numeric cells after the size
   if (!Number.isFinite(out.seeders) && cells.length) {
     const nums = []
     let afterSize = false
@@ -122,10 +161,17 @@ function rowNumbers ($, $row, map = {}) {
   return out
 }
 
+/**
+ * Element holding one result around a magnet link.
+ *
+ * @param {import('cheerio').CheerioAPI} $ Loaded page.
+ * @param {*} el Magnet link element.
+ * @returns {import('cheerio').Cheerio} Table row, or the largest ancestor holding only this magnet link.
+ */
 function rowFor ($, el) {
   const tr = $(el).closest('tr')
   if (tr.length) return tr
-  // remonte jusqu'au plus grand ancêtre qui ne contient qu'un seul lien magnet
+  // Climb up to the largest ancestor that holds a single magnet link
   let $cur = $(el)
   for (let i = 0; i < 8; i++) {
     const $p = $cur.parent()
@@ -136,7 +182,13 @@ function rowFor ($, el) {
   return $cur
 }
 
-/** Stratégie A : la page contient directement des liens magnet */
+/**
+ * Strategy A: the page contains magnet links directly.
+ *
+ * @param {import('cheerio').CheerioAPI} $ Loaded page.
+ * @param {string} base Address of the page.
+ * @returns {object[]} Results.
+ */
 function fromMagnets ($, base) {
   const results = []
   const tables = new Map()
@@ -164,7 +216,13 @@ function fromMagnets ($, base) {
   return results
 }
 
-/** Stratégie B : tableau de résultats avec colonnes seed/leech, magnet sur la page de détail */
+/**
+ * Strategy B: results table with seed/leech columns, magnet on the detail page.
+ *
+ * @param {import('cheerio').CheerioAPI} $ Loaded page.
+ * @param {string} base Address of the page.
+ * @returns {object[]} Results (with `detailUrl`, and `torrentUrl` when present).
+ */
 function fromTables ($, base) {
   let bestTable = null
   let bestRows = 0
@@ -195,7 +253,13 @@ function fromTables ($, base) {
   return results
 }
 
-/** Stratégie C : cartes / listes de liens qui ressemblent à des noms de release */
+/**
+ * Strategy C: cards or lists of links that look like release names.
+ *
+ * @param {import('cheerio').CheerioAPI} $ Loaded page.
+ * @param {string} base Address of the page.
+ * @returns {object[]} Results (with `detailUrl`).
+ */
 function fromCards ($, base) {
   const results = []
   const seen = new Set()
@@ -205,7 +269,7 @@ function fromCards ($, base) {
     const text = clean($a.attr('title') || $a.text())
     const href = abs($a.attr('href'), base)
     if (!href || seen.has(href) || text.length < 8) return
-    // un nom de release contient résolution, codec ou langue (pas juste une année)
+    // A release name contains a resolution, a codec or a language (not just a year)
     if (!/\b(2160p|1080p|720p|480p|x26[45]|hevc|bluray|web-?dl|webrip|multi|truefrench|vostfr)\b/i.test(text)) return
     seen.add(href)
     const $row = $a.closest('li,article,tr,div')
@@ -221,9 +285,14 @@ function fromCards ($, base) {
 }
 
 /**
- * Stratégie D : sites "à fiches" (une page par film, avec ses torrents dedans).
- * La page de recherche ne liste que des titres : on garde les liens dont le texte
- * contient les mots cherchés. Les torrents sont lus ensuite sur chaque fiche.
+ * Strategy D: sites with detail pages (one page per movie, with its torrents in it).
+ * The search page only lists titles: links whose text contains the searched words are
+ * kept. The torrents are read afterwards on each page.
+ *
+ * @param {import('cheerio').CheerioAPI} $ Loaded page.
+ * @param {string} base Address of the page.
+ * @param {string} [query] Searched text.
+ * @returns {object[]} Links to detail pages (`needsDetail: true`).
  */
 function fromQueryLinks ($, base, query) {
   const words = normalizeTitle(query).split(' ').filter((w) => w.length >= 3)
@@ -251,9 +320,12 @@ function fromQueryLinks ($, base, query) {
 }
 
 /**
- * Extrait les résultats d'une page de recherche.
- * query : texte cherché (sert à reconnaître les sites "à fiches")
- * @returns {{ results: Array, strategy: 'magnet'|'table'|'cards'|'links'|null }}
+ * Extracts the results of a search page, trying the strategies in order.
+ *
+ * @param {string} html Page.
+ * @param {string} baseUrl Address of the page.
+ * @param {{ query?: string }} [opts] Searched text (used to recognize sites with detail pages).
+ * @returns {{ results: object[], strategy: 'magnet'|'table'|'cards'|'links'|null }} Results and the strategy that found them.
  */
 export function scrapeResults (html, baseUrl, { query } = {}) {
   const $ = cheerio.load(html)
@@ -269,13 +341,22 @@ export function scrapeResults (html, baseUrl, { query } = {}) {
   return { results: [], strategy: null }
 }
 
-/** Titre de la page (pour les diagnostics) */
+/**
+ * @param {string} html Page.
+ * @returns {string} Title of the page (for diagnostics).
+ */
 export function pageTitle (html) {
   const m = /<title[^>]*>([^<]{0,200})/i.exec(html)
   return m ? m[1].replace(/\s+/g, ' ').trim() : ''
 }
 
-/** Sur une page de détail : magnet, sinon lien .torrent */
+/**
+ * On a detail page: the magnet link, otherwise the .torrent link.
+ *
+ * @param {string} html Page.
+ * @param {string} baseUrl Address of the page.
+ * @returns {{ magnet: string }|{ torrentUrl: string }|null} Link found, or null.
+ */
 export function scrapeDetail (html, baseUrl) {
   const $ = cheerio.load(html)
   const magnet = $('a[href^="magnet:"]').toArray().map((a) => $(a).attr('href')).find((m) => infoHashFromMagnet(m))
@@ -284,7 +365,14 @@ export function scrapeDetail (html, baseUrl) {
   return torrentUrl ? { torrentUrl } : null
 }
 
-/** Infos utiles de la page d'accueil pour détecter la recherche */
+/**
+ * Information on the home page that helps detect the search.
+ *
+ * @param {string} html Home page.
+ * @param {string} baseUrl Address of the page.
+ * @returns {{ title: string, openSearch: string|null, formTemplates: string[] }} Site name, OpenSearch
+ *   description address, and search addresses built from the GET forms (most likely first).
+ */
 export function scrapeHome (html, baseUrl) {
   const $ = cheerio.load(html)
   const title = clean($('meta[property="og:site_name"]').attr('content') || $('title').first().text())
@@ -309,7 +397,7 @@ export function scrapeHome (html, baseUrl) {
     params.set($input.attr('name'), '__Q__')
     const u = new URL(action)
     for (const [k, v] of params) u.searchParams.set(k, v)
-    // signe "recherche" dans le formulaire : priorité
+    // A "search" hint in the form: higher priority
     const hint = /search|recherche|query|find|q\b/i.test($f.attr('action') + ' ' + $input.attr('name') + ' ' + ($f.attr('class') || '') + ' ' + ($f.attr('id') || ''))
     forms.push({ template: u.href.replace('__Q__', '{q}'), hint })
   })
@@ -322,7 +410,12 @@ export function scrapeHome (html, baseUrl) {
   }
 }
 
-/** Gabarit d'URL depuis une description OpenSearch */
+/**
+ * Search address template from an OpenSearch description.
+ *
+ * @param {string} xml OpenSearch description.
+ * @returns {string|null} Address with `{q}`, or null.
+ */
 export function parseOpenSearch (xml) {
   const $ = cheerio.load(xml, { xml: true })
   let tpl = null

@@ -1,4 +1,4 @@
-// Français
+/** @file French dictionary. */
 export default {
   'common.add': 'Ajouter',
   'common.back': 'Retour',
