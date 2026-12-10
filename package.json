@@ -10,6 +10,8 @@
     "start": "electron-vite preview",
     "build": "electron-vite build",
     "test": "node --test test/*.test.js",
+    "reset": "node scripts/reset-data.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "dist:linux": "node scripts/check-vendor.mjs linux && electron-vite build && electron-builder --linux",
     "dist:win": "node scripts/check-vendor.mjs win && electron-vite build && electron-builder --win"
   },
