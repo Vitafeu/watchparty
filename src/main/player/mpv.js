@@ -5,6 +5,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
+import crypto from 'node:crypto'
 import { t } from '../i18n.js'
 
 // 1) variable d'environnement, 2) mpv embarqué dans l'app, 3) mpv du système
@@ -67,6 +68,26 @@ const LOCK_BINDINGS = [
 
 console.log('[mpv] binaire:', MPV_BIN)
 
+// Le socket de commande de mpv accepte aussi la commande « run » (lancer un programme) :
+// il doit être inaccessible aux autres utilisateurs et impossible à créer d'avance.
+// Linux : dossier privé (XDG_RUNTIME_DIR, sinon un dossier temporaire en 0700) et nom aléatoire.
+// Windows : tube nommé au nom aléatoire.
+let privateDir = null
+function newSockPath () {
+  const id = crypto.randomBytes(12).toString('hex')
+  if (process.platform === 'win32') return `\\\\.\\pipe\\watchparty-mpv-${id}`
+  if (!privateDir) {
+    const runtime = process.env.XDG_RUNTIME_DIR
+    let ok = false
+    try {
+      const st = runtime && fs.statSync(runtime)
+      ok = !!st && st.isDirectory() && (st.mode & 0o077) === 0 && st.uid === process.getuid()
+    } catch {}
+    privateDir = ok ? runtime : fs.mkdtempSync(path.join(os.tmpdir(), 'watchparty-'))
+  }
+  return path.join(privateDir, `watchparty-mpv-${id}.sock`)
+}
+
 const OBSERVED = ['pause', 'time-pos', 'duration', 'paused-for-cache', 'eof-reached']
 
 export class MpvPlayer extends EventEmitter {
@@ -80,9 +101,7 @@ export class MpvPlayer extends EventEmitter {
     this.locked = false // état voulu
     this.lockApplied = false // état réellement appliqué dans mpv
     this.state = { pause: true, pos: 0, duration: 0, buffering: false, ended: false }
-    this.sockPath = process.platform === 'win32'
-      ? `\\\\.\\pipe\\watchparty-mpv-${process.pid}`
-      : path.join(os.tmpdir(), `watchparty-mpv-${process.pid}.sock`)
+    this.sockPath = null
   }
 
   // Ouvre un fichier (en pause). Réutilise la fenêtre mpv si elle existe déjà.
@@ -167,7 +186,7 @@ export class MpvPlayer extends EventEmitter {
   }
 
   #spawn (file, mediaTitle = '') {
-    try { fs.unlinkSync(this.sockPath) } catch {}
+    this.sockPath = newSockPath()
 
     if (!fs.existsSync(file)) {
       this.emit('error', t('player.fileMissing', { file }))
@@ -179,6 +198,9 @@ export class MpvPlayer extends EventEmitter {
       '--pause=yes',
       '--keep-open=yes',
       '--hwdec=auto-safe',
+      // aucun accès réseau ni playlist exotique depuis un fichier téléchargé
+      '--ytdl=no',
+      '--load-unsafe-playlists=no',
       '--title=${media-title} — WatchParty',
       ...(mediaTitle ? ['--force-media-title=' + mediaTitle] : []),
       '--msg-level=all=warn',
@@ -332,7 +354,7 @@ export class MpvPlayer extends EventEmitter {
     for (const p of this.pending.values()) p.reject(new Error(t('player.closed')))
     this.pending.clear()
     sock?.destroy()
-    if (process.platform !== 'win32') {
+    if (process.platform !== 'win32' && this.sockPath) {
       try { fs.unlinkSync(this.sockPath) } catch {}
     }
     this.state = { pause: true, pos: 0, duration: 0, buffering: false, ended: false }

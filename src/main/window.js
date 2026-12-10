@@ -8,7 +8,11 @@ import path from 'node:path'
 const here = import.meta.dirname
 
 export function createMainWindow () {
-  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+  // aucune permission web, sauf copier le code de la room dans le presse-papiers
+  const allowed = (perm) => perm === 'clipboard-sanitized-write'
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed(perm)))
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed(perm))
+  session.defaultSession.on('will-download', (e) => e.preventDefault())
 
   const win = new BrowserWindow({
     width: 1280,
@@ -23,15 +27,20 @@ export function createMainWindow () {
       preload: path.join(here, '../preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: false,
+      navigateOnDragDrop: false
     }
   })
 
   win.once('ready-to-show', () => win.show())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.on('will-navigate', (e, url) => {
+  const stay = (e, url) => {
     if (url !== win.webContents.getURL()) e.preventDefault()
-  })
+  }
+  win.webContents.on('will-navigate', stay)
+  win.webContents.on('will-redirect', stay)
 
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL)

@@ -38,6 +38,8 @@ for (const f of [...walk('src/main'), ...walk('src/renderer/src')]) {
     else used.add(k)
   }
   for (const m of src.matchAll(/\bt\(\s*[^'(),]+\s*\?\s*'([^']+)'\s*:\s*'([^']+)'/g)) used.add(m[1]).add(m[2])
+  // clés renvoyées sous forme d'objet { key: '…' } puis traduites ailleurs
+  for (const m of src.matchAll(/\bkey:\s*'([a-z]+\.[A-Za-z.]+)'/g)) used.add(m[1])
 }
 
 const has = (dict, k) => k in dict || (k + '_one') in dict || (k + '_other') in dict

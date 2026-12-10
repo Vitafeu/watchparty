@@ -17,6 +17,24 @@ import { t, setLanguage } from './i18n.js'
 // une seule instance : les ports torrent et le socket mpv ne se partagent pas
 if (!app.requestSingleInstanceLock()) app.quit()
 
+// Toutes les pages et les processus auxiliaires tournent dans le bac à sable de Chromium
+// (sauf si on le désactive explicitement avec --no-sandbox, ex. conteneur lancé en root)
+if (!app.commandLine.hasSwitch('no-sandbox')) app.enableSandbox()
+
+// Règles communes à toutes les pages : pas de nouvelle fenêtre, pas de <webview>,
+// et uniquement du http(s) pour les fenêtres des sources (pas de file://, ni de
+// protocoles qui lanceraient une autre application)
+app.on('web-contents-created', (_e, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  contents.on('will-attach-webview', (e) => e.preventDefault())
+  const httpOnly = (e, url) => {
+    if (contents === win?.webContents) return // la fenêtre principale a ses propres règles
+    if (!/^https?:\/\//i.test(url)) e.preventDefault()
+  }
+  contents.on('will-navigate', httpOnly)
+  contents.on('will-redirect', httpOnly)
+})
+
 let win = null
 const getWin = () => win
 
@@ -73,5 +91,8 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => app.quit())
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0 && app.isReady()) createMainWindow()
+  if (BrowserWindow.getAllWindows().length === 0 && app.isReady()) {
+    win = createMainWindow()
+    win.on('closed', () => { win = null })
+  }
 })

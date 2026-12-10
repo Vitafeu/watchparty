@@ -1,16 +1,19 @@
 import WebTorrent from "webtorrent";
 import { EventEmitter } from "node:events";
 import path from "node:path";
-import { destroyAsync, pickMainFile } from "../torrent/util.js";
+import { destroyAsync, pickMainFile, targetProblem, topLevelName, torrentFiles } from "../torrent/util.js";
+import { t } from "../i18n.js";
 
 export const TORRENT_PORT = 42424;
 
 // Torrent de la watchparty : un client dédié (port fixe pour que les membres
 // s'ajoutent comme pairs), coupé du réseau quand tout le monde a fini.
 export class PartyTorrent extends EventEmitter {
-  constructor(downloadDir) {
+  // ownedRoot(infoHash, dir) : nom déjà enregistré dans la librairie pour ce torrent
+  constructor(downloadDir, { ownedRoot = () => null } = {}) {
     super();
     this.dir = downloadDir;
+    this.ownedRoot = ownedRoot;
     this.client = null;
     this.clientMode = null; // "public" | "room"
     this.netState = "idle"; // idle | online | room | offline
@@ -88,14 +91,14 @@ export class PartyTorrent extends EventEmitter {
     if (this.client && this.clientMode === mode) return this.client;
     await this.#destroyClient();
 
-    const opts = { torrentPort: TORRENT_PORT };
+    // pas de web seeds : leurs adresses viennent du torrent, donc du host
+    const opts = { torrentPort: TORRENT_PORT, webSeeds: false };
     if (mode === "room") {
       // aucun contact avec le réseau public : seulement les membres ajoutés à la main
       Object.assign(opts, {
         dht: false,
         tracker: false,
         lsd: false,
-        webSeeds: false,
       });
     }
     const client = new WebTorrent(opts);
@@ -126,6 +129,16 @@ export class PartyTorrent extends EventEmitter {
     console.log(`[torrent] réseau: ${this.netState}`);
 
     torrent.on("error", (e) => this.emit("error", e.message));
+    // avant toute écriture : pas d'écrasement de fichiers existants, pas de nom caché, une vidéo
+    const dir = this.dir;
+    torrent.once("metadata", () => {
+      if (this.torrent !== torrent) return;
+      const problem = targetProblem(torrent, dir, this.ownedRoot(torrent.infoHash, dir));
+      if (!problem) return;
+      torrent.destroy();
+      this.emit("error", t(problem.key, problem.vars));
+      this.emit("rejected", torrent.infoHash);
+    });
     torrent.on("wire", (wire, addr) =>
       console.log("[torrent] pair connecté:", addr),
     );
@@ -135,6 +148,7 @@ export class PartyTorrent extends EventEmitter {
         this.metadata = Buffer.from(torrent.torrentFile);
       } catch {}
       this.file = pickMainFile(torrent);
+      if (!this.file) return this.emit("error", t("err.noVideo"));
       this.info = {
         infoHash: torrent.infoHash,
         name: this.file.name,
@@ -145,7 +159,8 @@ export class PartyTorrent extends EventEmitter {
       this.emit("ready-info", {
         infoHash: torrent.infoHash,
         dir: this.dir,
-        rootName: torrent.name,
+        rootName: topLevelName(torrent),
+        files: torrentFiles(torrent),
         filePath: this.file.path,
         fileSize: this.file.length,
         torrentFile: this.metadata,

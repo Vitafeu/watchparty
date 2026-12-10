@@ -6,10 +6,11 @@
 
 import { EventEmitter } from 'node:events'
 import { Room } from './room.js'
+import { normalizeCode, formatCode } from './code.js'
 import { SyncManager } from './sync.js'
 import { PartyTorrent, TORRENT_PORT } from './party-torrent.js'
 import { cleanMeta } from '../services/library.js'
-import { infoHashFromMagnet } from '../sources/magnet.js'
+import { infoHashFromMagnet, sanitizeMagnet } from '../sources/magnet.js'
 import { parseRelease } from '../media/release.js'
 import { t } from '../i18n.js'
 
@@ -48,7 +49,12 @@ export class PartyController extends EventEmitter {
     this.downloads = downloads
     this.sources = sources
     this.player = player
-    this.torrents = new PartyTorrent(settings.get().downloadDir)
+    this.torrents = new PartyTorrent(settings.get().downloadDir, {
+      ownedRoot: (ih, dir) => {
+        const item = library.get(ih)
+        return item?.dir === dir ? item.rootName ?? null : null
+      }
+    })
     this.room = null
     this.sync = null
     this.#reset()
@@ -57,6 +63,15 @@ export class PartyController extends EventEmitter {
     this.torrents.on('ready-info', (info) => this.#onReadyInfo(info).catch((e) => console.log('[party] librairie', e.message)))
     this.torrents.on('net', () => this.#push())
     this.torrents.on('error', (e) => this.#error(e))
+    // torrent refusé (fichiers existants, nom caché, pas de vidéo) : on n'en télécharge rien
+    this.torrents.on('rejected', () => {
+      this.torrents.stop().catch(() => {})
+      this.readyPath = null
+      this.lastTorrent = null
+      this.myState = { ih: null, phase: 'idle', progress: 0 }
+      this.#broadcastProgress(true)
+      this.#evaluate()
+    })
     this.player.on('close', () => this.#setWatching(false))
   }
 
@@ -95,7 +110,7 @@ export class PartyController extends EventEmitter {
     const room = this.room
     return {
       active: !!room,
-      code: this.code,
+      code: formatCode(this.code),
       isHost: !!room?.host,
       status: this.status,
       members: this.#members(),
@@ -237,13 +252,14 @@ export class PartyController extends EventEmitter {
   }
 
   // le torrent est prêt : on l'inscrit dans la librairie avec les infos du host
-  async #onReadyInfo ({ infoHash, dir, rootName, filePath, fileSize, torrentFile }) {
+  async #onReadyInfo ({ infoHash, dir, rootName, files, filePath, fileSize, torrentFile }) {
     const prev = this.library.get(infoHash)
     const src = this.currentSource
     await this.library.upsert(infoHash, {
       status: prev?.status === 'done' ? 'done' : 'downloading',
       dir,
       rootName,
+      files,
       filePath,
       fileSize,
       meta: src?.meta ? src.meta : prev?.meta ?? { title: rootName },
@@ -255,7 +271,7 @@ export class PartyController extends EventEmitter {
 
   // ---------- room ----------
 
-  async #start (code, name, host) {
+  async #start (code, name, host, keyPair) {
     await this.leave()
     this.code = code
     this.torrents.dir = this.settings.get().downloadDir
@@ -282,7 +298,7 @@ export class PartyController extends EventEmitter {
     this.sync.on('remote', ({ name: who, kind, pos }) => this.#say('•', t('party.remote.' + kind, { name: who, time: fmtTime(pos) })))
     room.on('msg', (peer, m) => this.#onMessage(peer, m))
 
-    await room.join(code, name, host)
+    await room.join(code, name, host, keyPair)
     this.#push()
   }
 
@@ -340,10 +356,12 @@ export class PartyController extends EventEmitter {
 
   async #applySource (msg) {
     const meta = msg.meta ? cleanMeta(msg.meta) : null
+    const magnet = msg.magnet ? sanitizeMagnet(msg.magnet) : undefined
+    if (msg.magnet && !magnet) throw new Error(t('err.invalidSource'))
     const clean = {
       t: 'torrent',
-      ih: msg.ih ?? (msg.magnet ? infoHashFromMagnet(msg.magnet) : null),
-      magnet: msg.magnet,
+      ih: magnet ? infoHashFromMagnet(magnet) : msg.ih ?? null,
+      magnet,
       file: msg.file,
       meta,
       release: msg.release && typeof msg.release.name === 'string' ? { name: msg.release.name.slice(0, 300) } : null
@@ -395,8 +413,8 @@ export class PartyController extends EventEmitter {
    * - null                                : room vide, film choisi ensuite
    */
   async create ({ name, from } = {}) {
-    const code = Room.newCode()
-    await this.#start(code, this.nickname(name), true)
+    const { code, keyPair } = Room.createHost()
+    await this.#start(code, this.nickname(name), true, keyPair)
     if (from) {
       try {
         await this.shareFrom(from)
@@ -405,14 +423,14 @@ export class PartyController extends EventEmitter {
         throw e
       }
     }
-    return code
+    return formatCode(code)
   }
 
   async join ({ code, name }) {
-    const c = String(code ?? '').trim().toLowerCase()
-    if (!/^[a-z0-9]{8,64}$/.test(c)) throw new Error(t('err.invalidCode'))
+    const c = normalizeCode(code)
+    if (!c) throw new Error(t('err.invalidCode'))
     await this.#start(c, this.nickname(name), false)
-    return c
+    return formatCode(c)
   }
 
   async shareFrom (from) {

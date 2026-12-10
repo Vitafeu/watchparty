@@ -8,7 +8,8 @@ import { detectSource, fillTemplate } from './html/detect.js'
 import { scrapeResults, scrapeDetail } from './html/scrape.js'
 import * as torznab from './torznab.js'
 import * as prowlarr from './prowlarr.js'
-import { infoHashFromMagnet } from './magnet.js'
+import { infoHashFromMagnet, sanitizeMagnet } from './magnet.js'
+import { resolvesToPrivate } from '../services/netguard.js'
 import { parseRelease, normalizeTitle } from '../media/release.js'
 import { t } from '../i18n.js'
 
@@ -228,7 +229,10 @@ export class SourceManager {
     const r = this.results.get(id)
     if (!r) throw new Error(t('err.resultExpired'))
     const source = this.settings.get().sources.find((s) => s.id === r.sourceId)
-    if (r.magnet) return { magnet: r.magnet }
+    if (r.magnet) {
+      const magnet = sanitizeMagnet(r.magnet)
+      if (magnet) return { magnet }
+    }
 
     if (r.torrentUrl) {
       const got = await this.#download(r.torrentUrl, source)
@@ -238,9 +242,10 @@ export class SourceManager {
       if (!sameSite(r.detailUrl, source.url)) throw new Error(t('err.offsiteLink'))
       const page = await fetchPage(r.detailUrl, { render: source.render })
       const found = scrapeDetail(page.html, page.finalUrl || r.detailUrl)
-      if (found?.magnet) {
-        r.magnet = found.magnet
-        return { magnet: found.magnet }
+      const magnet = found?.magnet ? sanitizeMagnet(found.magnet) : null
+      if (magnet) {
+        r.magnet = magnet
+        return { magnet }
       }
       if (found?.torrentUrl) {
         const got = await this.#download(found.torrentUrl, source)
@@ -255,9 +260,18 @@ export class SourceManager {
     let current = url
     for (let i = 0; i < 5; i++) {
       if (source?.type === 'html' && !sameSite(current, source.url)) throw new Error(t('err.offsiteLink'))
+      // le lien vient d'un site : il peut viser le serveur de la source (Prowlarr en local par
+      // exemple), ou une adresse publique, mais jamais un autre appareil du réseau local
+      const host = new URL(current).hostname
+      if (host !== (source ? new URL(source.url).hostname : null) && await resolvesToPrivate(host)) {
+        throw new Error(t('err.localLink'))
+      }
       const res = await request(current, { redirect: 'manual', maxBytes: MAX_TORRENT, timeout: 20000 })
       if (res.redirect) {
-        if (res.redirect.startsWith('magnet:')) return infoHashFromMagnet(res.redirect) ? { magnet: res.redirect } : null
+        if (res.redirect.startsWith('magnet:')) {
+          const magnet = sanitizeMagnet(res.redirect)
+          return magnet ? { magnet } : null
+        }
         current = new URL(res.redirect, current).href
         continue
       }

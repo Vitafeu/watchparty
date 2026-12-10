@@ -28,8 +28,8 @@ function movieArg (m = {}) {
     year: Number.isInteger(m.year) ? m.year : null,
     imdbId: typeof m.imdbId === 'string' && /^tt\d+$/.test(m.imdbId) ? m.imdbId : null,
     overview: str(m.overview, 2000),
-    posterPath: m.posterPath ?? null,
-    backdropPath: m.backdropPath ?? null,
+    posterPath: typeof m.posterPath === 'string' ? m.posterPath.slice(0, 100) : null,
+    backdropPath: typeof m.backdropPath === 'string' ? m.backdropPath.slice(0, 100) : null,
     rating: typeof m.rating === 'number' ? m.rating : null
   }
 }
@@ -37,9 +37,24 @@ function movieArg (m = {}) {
 export function registerIpc (ctx) {
   const { settings, library, downloads, sources, tmdb, party, player, getWin } = ctx
 
+  // Seule la page de l'app, dans la fenêtre principale, peut appeler le processus principal
+  const devUrl = process.env.ELECTRON_RENDERER_URL
+  const trusted = (e) => {
+    const w = getWin()
+    if (!w || w.isDestroyed() || e.sender !== w.webContents) return false
+    const main = w.webContents.mainFrame
+    if (!e.senderFrame || e.senderFrame.routingId !== main.routingId || e.senderFrame.processId !== main.processId) return false
+    const url = e.senderFrame?.url ?? ''
+    return devUrl ? url.startsWith(devUrl) : url.startsWith('file://')
+  }
+
   // les erreurs remontent à l'interface avec un message lisible
   const handle = (channel, fn) =>
-    ipcMain.handle(channel, async (_e, ...args) => {
+    ipcMain.handle(channel, async (e, ...args) => {
+      if (!trusted(e)) {
+        console.log(`[ipc] ${channel}: appel refusé (expéditeur inconnu)`)
+        return { ok: false, error: t('err.forbidden') }
+      }
       try {
         return { ok: true, data: await fn(...args) }
       } catch (e) {
@@ -120,7 +135,11 @@ export function registerIpc (ctx) {
   // --- catalogue (TMDB) ---
   handle('catalog:home', () => tmdb.home())
   handle('catalog:search', (q) => tmdb.search(str(q, 200)))
-  handle('catalog:movie', (id) => tmdb.movie(Number(id)))
+  handle('catalog:movie', (id) => {
+    const n = Number(id)
+    if (!Number.isInteger(n) || n <= 0) throw new Error(t('err.invalidId'))
+    return tmdb.movie(n)
+  })
   handle('catalog:testKey', (key) => tmdb.test(str(key, 400).trim()))
 
   // --- releases ---
@@ -131,7 +150,7 @@ export function registerIpc (ctx) {
   handle('downloads:start', async (resultId, movie) => {
     const r = sources.get(str(resultId, 64))
     if (!r) throw new Error(t('err.resultExpired'))
-    const src = await sources.resolve(resultId)
+    const src = await sources.resolve(str(resultId, 64))
     // sans fiche TMDB : titre et année tirés du nom de la release
     const parsed = parseRelease(r.name)
     const meta = movie ? movieArg(movie) : { title: parsed.title || r.name, year: parsed.year }

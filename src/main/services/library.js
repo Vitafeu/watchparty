@@ -37,6 +37,35 @@ export function cleanMeta (m = {}) {
   }
 }
 
+const STATUSES = new Set(['downloading', 'paused', 'done', 'error'])
+const relPath = (v) => (typeof v === 'string' && v.length < 4096 && !path.isAbsolute(v) ? v : null)
+
+/**
+ * Fiche lue dans le dossier des films (.watchparty/<hash>/meta.json) : ce dossier peut
+ * venir d'ailleurs (disque externe, dossier partagé), on ne garde que des champs propres.
+ */
+export function cleanSidecar (raw = {}, infoHash, dir) {
+  const files = Array.isArray(raw.files) ? raw.files.map(relPath).filter(Boolean).slice(0, 5000) : undefined
+  return {
+    infoHash,
+    dir,
+    status: STATUSES.has(raw.status) ? raw.status : 'paused',
+    addedAt: Number.isFinite(raw.addedAt) ? raw.addedAt : Date.now(),
+    completedAt: Number.isFinite(raw.completedAt) ? raw.completedAt : undefined,
+    lastPlayedAt: Number.isFinite(raw.lastPlayedAt) ? raw.lastPlayedAt : undefined,
+    rootName: relPath(raw.rootName) ?? undefined,
+    filePath: relPath(raw.filePath) ?? undefined,
+    fileSize: Number.isFinite(raw.fileSize) ? raw.fileSize : 0,
+    files,
+    meta: cleanMeta(raw.meta),
+    release: raw.release && typeof raw.release.name === 'string'
+      ? { name: raw.release.name.slice(0, 300), sourceName: typeof raw.release.sourceName === 'string' ? raw.release.sourceName.slice(0, 200) : '' }
+      : null,
+    magnet: typeof raw.magnet === 'string' && raw.magnet.startsWith('magnet:?') && raw.magnet.length < 8192 ? raw.magnet : null,
+    error: typeof raw.error === 'string' ? raw.error.slice(0, 500) : null
+  }
+}
+
 export class Library extends EventEmitter {
   constructor (settings) {
     super()
@@ -76,8 +105,10 @@ export class Library extends EventEmitter {
     for (const h of entries) {
       if (!HASH_RE.test(h) || this.items.has(h)) continue
       try {
-        const meta = JSON.parse(await fsp.readFile(path.join(metaRoot, h, 'meta.json'), 'utf8'))
-        this.items.set(h, { ...meta, infoHash: h, dir })
+        const file = path.join(metaRoot, h, 'meta.json')
+        if ((await fsp.stat(file)).size > 1024 * 1024) continue
+        const meta = JSON.parse(await fsp.readFile(file, 'utf8'))
+        this.items.set(h, cleanSidecar(meta, h, dir))
         added++
       } catch {}
     }
@@ -224,13 +255,30 @@ export class Library extends EventEmitter {
   async remove (infoHash, deleteFiles = false) {
     const item = this.items.get(infoHash)
     if (!item) return
-    if (deleteFiles && item.rootName) {
-      const target = path.resolve(item.dir, item.rootName)
-      if (inside(item.dir, target)) await fsp.rm(target, { recursive: true, force: true })
-    }
+    if (deleteFiles) await this.#deleteFiles(item)
     await fsp.rm(this.#sidecarDir(item), { recursive: true, force: true }).catch(() => {})
     this.items.delete(infoHash)
     this.#saveSoon()
+  }
+
+  /**
+   * Supprime uniquement les fichiers du torrent, puis les dossiers devenus vides.
+   * Jamais de suppression récursive d'un dossier entier : si l'utilisateur y a rangé
+   * autre chose, ou si un dossier du même nom existait déjà, son contenu est conservé.
+   */
+  async #deleteFiles (item) {
+    const root = item.rootName ? path.resolve(item.dir, item.rootName) : null
+    if (!root || !inside(item.dir, root) || path.basename(root).startsWith('.')) return
+    const files = Array.isArray(item.files) && item.files.length ? item.files : item.filePath ? [item.filePath] : []
+    const dirs = new Set()
+    for (const rel of files) {
+      const p = path.resolve(item.dir, rel)
+      if (p !== root && !inside(root, p)) continue
+      await fsp.rm(p, { force: true }).catch((e) => console.log('[library] suppression', e.message))
+      for (let d = path.dirname(p); inside(root, d) || d === root; d = path.dirname(d)) dirs.add(d)
+    }
+    // les plus profonds d'abord ; rmdir échoue (et on ignore) si le dossier n'est pas vide
+    for (const d of [...dirs].sort((a, b) => b.length - a.length)) await fsp.rmdir(d).catch(() => {})
   }
 
   /** Emplacement à montrer dans l'explorateur */

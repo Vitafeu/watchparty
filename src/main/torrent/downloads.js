@@ -4,8 +4,8 @@
 
 import WebTorrent from 'webtorrent'
 import { EventEmitter } from 'node:events'
-import { destroyAsync, pickMainFile } from './util.js'
-import { infoHashFromMagnet } from '../sources/magnet.js'
+import { destroyAsync, pickMainFile, targetProblem, topLevelName, torrentFiles } from './util.js'
+import { infoHashFromMagnet, sanitizeMagnet } from '../sources/magnet.js'
 import { t } from '../i18n.js'
 
 export class DownloadManager extends EventEmitter {
@@ -36,6 +36,13 @@ export class DownloadManager extends EventEmitter {
    * @param {{ meta, release, dir? }} info  métadonnées sauvegardées avec le film
    */
   async start (src, { meta, release, dir: forcedDir } = {}) {
+    if (src.magnet) {
+      const magnet = sanitizeMagnet(src.magnet)
+      if (!magnet) throw new Error(t('err.invalidSource'))
+      src = { magnet }
+    } else if (!(src.torrent instanceof Uint8Array)) {
+      throw new Error(t('err.invalidSource'))
+    }
     const known = src.magnet ? infoHashFromMagnet(src.magnet) : null
     if (known) {
       const existing = this.library.get(known)
@@ -45,6 +52,22 @@ export class DownloadManager extends EventEmitter {
 
     const dir = forcedDir ?? this.settings.get().downloadDir
     const torrent = this.#client().add(src.magnet ?? src.torrent, { path: dir })
+
+    // Dès que la liste des fichiers est connue, et avant toute écriture : on refuse un torrent
+    // qui écraserait des fichiers existants, un nom caché ou un torrent sans vidéo.
+    let rejected = null
+    torrent.once('metadata', () => {
+      const owned = this.library.get(torrent.infoHash)
+      const problem = targetProblem(torrent, dir, owned?.dir === dir ? owned.rootName : null)
+      if (problem) {
+        rejected = new Error(t(problem.key, problem.vars))
+        torrent.destroy()
+        if (this.active.get(torrent.infoHash)?.torrent === torrent) this.#fail(torrent.infoHash, rejected)
+        return
+      }
+      // le nom est enregistré tout de suite : c'est ce qui autorise une reprise plus tard
+      this.library.upsert(torrent.infoHash, { rootName: topLevelName(torrent), files: torrentFiles(torrent) }).catch(() => {})
+    })
 
     let infoHash
     try {
@@ -70,6 +93,10 @@ export class DownloadManager extends EventEmitter {
 
     const entry = { torrent, file: null, error: null }
     this.active.set(infoHash, entry)
+    if (rejected) {
+      await this.#fail(infoHash, rejected)
+      return { infoHash }
+    }
     await this.library.upsert(infoHash, {
       status: 'downloading',
       dir,
@@ -82,11 +109,13 @@ export class DownloadManager extends EventEmitter {
     torrent.on('error', (e) => this.#fail(infoHash, e))
     torrent.on('ready', async () => {
       entry.file = pickMainFile(torrent)
+      if (!entry.file) return this.#fail(infoHash, new Error(t('err.noVideo')))
       try {
         await this.library.saveTorrentFile(infoHash, Buffer.from(torrent.torrentFile))
       } catch {}
       await this.library.upsert(infoHash, {
-        rootName: torrent.name,
+        rootName: topLevelName(torrent),
+        files: torrentFiles(torrent),
         filePath: entry.file.path,
         fileSize: entry.file.length,
         magnet: this.library.get(infoHash)?.magnet || torrent.magnetURI

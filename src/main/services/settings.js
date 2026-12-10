@@ -182,7 +182,7 @@ export class Settings extends EventEmitter {
     if (!s) throw new Error(t('err.sourceNotFound'))
     if (typeof patch.enabled === 'boolean') s.enabled = patch.enabled
     if (typeof patch.name === 'string' && patch.name.trim()) s.name = patch.name.trim().slice(0, 80)
-    if (s.type !== 'html' && typeof patch.apiKey === 'string' && patch.apiKey) s.apiKey = patch.apiKey.trim()
+    if (s.type !== 'html' && typeof patch.apiKey === 'string' && patch.apiKey) s.apiKey = patch.apiKey.trim().slice(0, 200)
     if (s.type === 'prowlarr' && Number.isInteger(patch.indexerCount)) s.indexerCount = patch.indexerCount
     this.#save()
   }
