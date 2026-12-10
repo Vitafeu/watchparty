@@ -102,12 +102,20 @@ function formatAddr(ip, port) {
 
 // ---------- options de room & statut projection ----------
 
+// Invité sans droit de contrôle : on verrouille aussi les commandes de la fenêtre mpv
+function applyLock() {
+  const locked = !!room && !room.host && !roomOptions.guestControl;
+  player?.setInputLocked(locked);
+  sync?.setLocked(locked);
+}
+
 function pushRoomOptions() {
   send("room:options", {
     ...roomOptions,
     guestControl: !!roomOptions.guestControl,
     autoLaunch: !!roomOptions.autoLaunch,
   });
+  applyLock();
 }
 
 function setWatching(val) {
@@ -259,6 +267,7 @@ async function start(code, name, host) {
 
   room = new Room();
   sync = new SyncManager(room, player);
+  applyLock();
 
   room.on("peers", (list) => {
     lastPeers = list;

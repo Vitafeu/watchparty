@@ -43,6 +43,27 @@ function buildEnv () {
 const EXTRA_ARGS = (process.env.WATCHPARTY_MPV_ARGS || '').split(/\s+/).filter(Boolean)
 const TAIL_LINES = 25
 
+// Verrouillage des commandes de lecture : section d'entrées exclusive qui remplace
+// tous les raccourcis par défaut. On ne garde que ce qui est propre à chacun
+// (plein écran, audio, sous-titres, volume) et la fermeture de la fenêtre.
+const LOCK_SECTION = 'watchparty-lock'
+const LOCK_BINDINGS = [
+  'CLOSE_WIN quit',
+  'q quit',
+  'f cycle fullscreen',
+  'ESC set fullscreen no',
+  'MBTN_LEFT_DBL cycle fullscreen',
+  'j cycle sub',
+  'J cycle sub down',
+  'v cycle sub-visibility',
+  '# cycle audio',
+  'm cycle mute',
+  '9 add volume -2',
+  '0 add volume 2',
+  'WHEEL_UP add volume 2',
+  'WHEEL_DOWN add volume -2'
+].join('\n')
+
 console.log('[mpv] binaire:', MPV_BIN)
 
 const OBSERVED = ['pause', 'time-pos', 'duration', 'paused-for-cache', 'eof-reached']
@@ -55,6 +76,8 @@ export class MpvPlayer extends EventEmitter {
     this.reqId = 0
     this.pending = new Map()
     this.lastEmit = 0
+    this.locked = false // état voulu
+    this.lockApplied = false // état réellement appliqué dans mpv
     this.state = { pause: true, pos: 0, duration: 0, buffering: false, ended: false }
     this.sockPath = process.platform === 'win32'
       ? `\\\\.\\pipe\\watchparty-mpv-${process.pid}`
@@ -84,6 +107,13 @@ export class MpvPlayer extends EventEmitter {
     return this.command('seek', delta, 'relative+exact')
   }
 
+  // Verrouille (ou non) les commandes de lecture dans la fenêtre mpv.
+  // S'applique tout de suite si mpv est ouvert, sinon à sa prochaine connexion.
+  setInputLocked (locked) {
+    this.locked = !!locked
+    return this.#applyLock()
+  }
+
   quit () {
     this.proc?.kill()
   }
@@ -99,6 +129,33 @@ export class MpvPlayer extends EventEmitter {
 
   #write (obj) {
     this.sock.write(JSON.stringify(obj) + '\n')
+  }
+
+  async #applyLock () {
+    if (!this.sock || this.locked === this.lockApplied) return
+    const locked = this.locked
+    try {
+      if (locked) {
+        await this.command('define-section', LOCK_SECTION, LOCK_BINDINGS, 'force')
+        await this.command('enable-section', LOCK_SECTION, 'exclusive')
+      } else {
+        await this.command('disable-section', LOCK_SECTION)
+      }
+      this.lockApplied = locked
+      console.log('[mpv] commandes de lecture', locked ? 'verrouillées' : 'déverrouillées')
+    } catch (e) {
+      console.log('[mpv] verrouillage impossible:', e.message)
+    }
+
+    // barre de contrôle à l'écran, en essayant seulement (selon la version de mpv)
+    try {
+      await this.command('set_property', 'osc', !locked)
+    } catch {}
+
+    // l'état voulu a changé pendant ce temps : on recommence
+    if (this.sock && this.locked !== this.lockApplied && this.locked !== locked) {
+      return this.#applyLock()
+    }
   }
 
   #spawn (file) {
@@ -203,6 +260,10 @@ export class MpvPlayer extends EventEmitter {
     OBSERVED.forEach((name, i) => {
       this.#write({ command: ['observe_property', i + 1, name] })
     })
+
+    // si le contrôle est réservé au host, on verrouille dès l'ouverture
+    this.#applyLock()
+
     this.emit('ready')
   }
 
@@ -258,6 +319,7 @@ export class MpvPlayer extends EventEmitter {
     const sock = this.sock
     this.proc = null
     this.sock = null
+    this.lockApplied = false
     for (const p of this.pending.values()) p.reject(new Error('mpv fermé'))
     this.pending.clear()
     sock?.destroy()
