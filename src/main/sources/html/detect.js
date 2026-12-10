@@ -74,7 +74,9 @@ export async function detectSource (input, deps) {
   const homeErrors = []
   for (const mode of [false, true]) {
     try {
-      const page = await deps.fetchPage(url.origin + url.pathname, { render: mode })
+      // avec une adresse contenant {q}, l'accueil est la racine du site
+      const homeUrl = raw.includes('{q}') ? url.origin + '/' : url.origin + url.pathname
+      const page = await deps.fetchPage(homeUrl, { render: mode })
       note({ step: 'accueil', url: url.href, render: mode, count: 0, title: pageTitle(page.html) })
       if (page?.html && page.html.length > 200) {
         home = scrapeHome(page.html, page.finalUrl || url.href)
@@ -133,6 +135,8 @@ export async function detectSource (input, deps) {
         } catch (e) {
           note({ step: 'recherche', url: target, render: mode, error: e.message, code: e.code })
           if (e.code === 'CHALLENGE') challenges++
+          // vérification dans les deux modes : toutes les pages du site seront bloquées pareil
+          if (challenges >= 2) return failChallenge()
           if (e.code === 'HTTP' && e.status === 404) { templateDone = true; break } // ce gabarit n'existe pas
           continue
         }
@@ -165,6 +169,17 @@ export async function detectSource (input, deps) {
       ? 'Le site affiche une vérification anti-robot sur ses pages de recherche.'
       : "Aucune page de recherche n'a donné de résultats reconnaissables.",
     tried
+  }
+
+  function failChallenge () {
+    return {
+      ok: false,
+      type: null,
+      name: home?.title || url.hostname,
+      reason: 'challenge',
+      message: 'Le site affiche une vérification anti-robot sur ses pages de recherche.',
+      tried
+    }
   }
 
   function success (template, mode, strategy, results) {
