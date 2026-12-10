@@ -77,7 +77,12 @@ async function readLimited (res, max) {
  */
 export async function request (url, { forSources = true, timeout = 15000, maxBytes = MAX_BYTES, headers = {}, redirect = 'follow' } = {}) {
   checkUrl(url)
-  const fetcher = forSources ? srcSession().fetch.bind(srcSession()) : net.fetch
+  // Le fetch d'Electron annule les redirections en mode 'manual' (« Redirect was cancelled ») :
+  // dans ce cas on passe par le fetch de Node, qui renvoie bien la réponse 3xx et son Location
+  // (indispensable pour Prowlarr/Jackett, dont les liens redirigent vers un magnet).
+  const fetcher = redirect === 'manual'
+    ? globalThis.fetch
+    : forSources ? srcSession().fetch.bind(srcSession()) : net.fetch
   let res
   try {
     res = await fetcher(url, {
