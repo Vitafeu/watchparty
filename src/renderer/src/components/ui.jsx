@@ -16,7 +16,9 @@ import { useT } from '../lib/store.jsx'
  * @param {boolean} [props.indeterminate=false] Animated bar without a value.
  */
 export function Progress ({ value = 0, ok = false, large = false, indeterminate = false }) {
-  const cls = ['bar', ok && 'ok', large && 'lg', indeterminate && 'indeterminate'].filter(Boolean).join(' ')
+  // "running": the film moves through the gate while a download is under way
+  const running = !ok && !indeterminate && value > 0 && value < 1
+  const cls = ['bar', ok && 'ok', large && 'lg', indeterminate && 'indeterminate', running && 'running'].filter(Boolean).join(' ')
   return (
     <div className={cls} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
       <i style={indeterminate ? undefined : { width: `${Math.min(100, Math.max(0, value * 100))}%` }} />

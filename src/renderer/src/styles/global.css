@@ -39,6 +39,19 @@
   --r-panel: 10px;
 
   --sidebar: 212px;
+
+  /* A film reel seen from the side: rim, five windows, hub */
+  --reel:
+    radial-gradient(circle at 50% 50%, var(--beam) 0 12%, transparent 13%),
+    radial-gradient(circle at 50% 22%, var(--velvet) 0 13%, transparent 14%),
+    radial-gradient(circle at 77% 41%, var(--velvet) 0 13%, transparent 14%),
+    radial-gradient(circle at 67% 74%, var(--velvet) 0 13%, transparent 14%),
+    radial-gradient(circle at 33% 74%, var(--velvet) 0 13%, transparent 14%),
+    radial-gradient(circle at 23% 41%, var(--velvet) 0 13%, transparent 14%),
+    var(--beam-deep);
+
+  /* Easing of the room: slow in, settles softly, like a dimmer */
+  --dimmer: cubic-bezier(0.22, 0.61, 0.24, 1);
   color-scheme: dark;
 }
 
@@ -90,6 +103,7 @@ img { display: block; }
   display: flex; flex-direction: column;
   padding: 26px 0 18px;
   gap: 2px;
+  position: relative;
 }
 .brand {
   display: flex; flex-direction: column;
@@ -112,7 +126,6 @@ img { display: block; }
 .nav-item:hover { color: var(--screen); background: var(--seat-up); }
 /* The active entry is lit like an aisle light along the edge */
 .nav-item.active { color: var(--beam); }
-.nav-item.active::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--beam); box-shadow: 0 0 14px var(--beam); }
 .nav-item:focus-visible { outline-offset: -2px; }
 .nav-count { margin-left: auto; min-width: 20px; text-align: center; font-size: 11.5px; font-weight: 700; padding: 0 6px; border-radius: 999px; background: var(--beam); color: var(--velvet); }
 .nav-spacer { flex: 1; }
@@ -237,8 +250,8 @@ input[type='checkbox'] { accent-color: var(--beam); width: 16px; height: 16px; }
 .bar.indeterminate > i { width: 100%; opacity: 0.35; animation: reel 0.9s linear infinite; }
 @keyframes reel { to { background-position: 28px 0; } }
 
-.spinner { width: 16px; height: 16px; border: 2px solid var(--curtain); border-top-color: var(--beam); border-radius: 50%; animation: spin 0.8s linear infinite; flex: none; }
-.spinner.lg { width: 28px; height: 28px; border-width: 3px; }
+.spinner { width: 16px; height: 16px; border-radius: 50%; flex: none; background: var(--reel); animation: spin 1.1s linear infinite; }
+.spinner.lg { width: 30px; height: 30px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .empty { padding: 56px 24px; text-align: center; color: var(--dust); border-radius: var(--r-panel); background: var(--seat); display: flex; flex-direction: column; align-items: center; gap: 12px; }
@@ -374,7 +387,7 @@ input[type='checkbox'] { accent-color: var(--beam); width: 16px; height: 16px; }
 }
 .code-chip:hover { background: #f8c97f; }
 .code-chip .label {
-  display: flex; align-items: center; padding: 0 12px 0 18px;
+  display: flex; align-items: center; padding: 0 12px 0 28px;
   font-size: 12.5px; font-weight: 650;
   border-right: 2px dashed rgba(22, 12, 16, 0.45);
 }
@@ -412,10 +425,9 @@ input[type='checkbox'] { accent-color: var(--beam); width: 16px; height: 16px; }
 
 /* ---------- Toasts & dialog ---------- */
 .toasts { position: fixed; right: 22px; top: 18px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: 350px; }
-.toast { padding: 12px 14px; border-radius: var(--r-control); background: var(--seat-up); border-left: 3px solid var(--dust); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); font-size: 13.5px; animation: pop 0.25s ease; display: flex; gap: 10px; align-items: flex-start; }
+.toast { padding: 12px 14px; border-radius: var(--r-control); background: var(--seat-up); border-left: 3px solid var(--dust); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); font-size: 13.5px; display: flex; gap: 10px; align-items: flex-start; }
 .toast.ok { border-left-color: var(--exit); }
 .toast.error { border-left-color: var(--alarm); }
-@keyframes pop { from { transform: translateY(-6px); opacity: 0; } }
 .modal-back { position: fixed; inset: 0; z-index: 40; background: rgba(10, 5, 7, 0.78); display: grid; place-items: center; padding: 20px; animation: fade 0.15s ease; }
 @keyframes fade { from { opacity: 0; } }
 .modal { width: 100%; max-width: 560px; background: var(--seat); border-radius: var(--r-panel); padding: 26px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column; gap: 14px; }
@@ -471,3 +483,139 @@ input[type='checkbox'] { accent-color: var(--beam); width: 16px; height: 16px; }
   .hero-body { padding-left: 28px; padding-right: 28px; }
   .page-title { font-size: 52px; }
 }
+
+/* ==========================================================================
+ * Motion
+ * One orchestrated moment (the house lights dim on the featured movie), the
+ * texture of film everywhere, and motion that answers what the user does.
+ * ========================================================================== */
+
+/* Film grain over the whole room: a fixed noise layer, moved by the compositor */
+body::after {
+  content: ''; position: fixed; inset: -50%; z-index: 100; pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 0.9 0 0 0 0 0.8 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.035;
+  animation: grain 0.9s steps(5) infinite;
+  will-change: transform;
+}
+@keyframes grain {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-7%, 4%); }
+  40% { transform: translate(5%, -6%); }
+  60% { transform: translate(-3%, 8%); }
+  80% { transform: translate(8%, 2%); }
+  100% { transform: translate(-5%, -3%); }
+}
+
+/* A cut between two pages: a short dip to dark, the new shot comes up */
+/* (opacity only: a filter or transform would trap the fixed dialogs inside the page) */
+.cut { animation: cut 0.34s var(--dimmer) backwards; }
+@keyframes cut { from { opacity: 0; } }
+
+/* The aisle light glides along the menu to the active entry */
+.aisle-light {
+  position: absolute; left: 0; top: 0; width: 3px; z-index: 1; pointer-events: none;
+  border-radius: 0 3px 3px 0; background: var(--beam);
+  box-shadow: 0 0 14px var(--beam), 0 0 3px var(--beam);
+  transition: transform 0.45s var(--dimmer), height 0.45s var(--dimmer);
+}
+.aisle-light::after {
+  /* the pool of light it throws on the carpet */
+  content: ''; position: absolute; left: 3px; top: 0; bottom: 0; width: 90px;
+  background: linear-gradient(90deg, rgba(244, 184, 96, 0.1), transparent);
+}
+
+/*
+ * The house lights dim (first visit of the home page only): the picture starts
+ * washed out and soft, the room darkens and the focus is pulled, then the marquee
+ * letters warm up with a flicker, and the rest of the bill follows.
+ */
+.hero.intro .hero-bg { animation: house-lights 1.6s var(--dimmer) both; }
+.hero.intro .hero-bg::after { animation: room-dims 1.6s var(--dimmer) both; }
+.hero.intro h1 { animation: marquee-bulbs 0.9s linear 0.75s both; }
+.hero.intro .hero-kicker,
+.hero.intro p,
+.hero.intro .row { animation: bill 0.6s var(--dimmer) both; }
+.hero.intro .hero-kicker { animation-delay: 0.6s; }
+.hero.intro p { animation-delay: 1.35s; }
+.hero.intro .row { animation-delay: 1.5s; }
+@keyframes house-lights {
+  from { filter: brightness(1.7) blur(8px); transform: scale(1.06); }
+  to { filter: none; transform: none; }
+}
+@keyframes room-dims {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}
+@keyframes marquee-bulbs {
+  0% { opacity: 0; text-shadow: 0 0 22px rgba(244, 184, 96, 0.6); }
+  12% { opacity: 0.8; }
+  18% { opacity: 0.1; }
+  34% { opacity: 1; }
+  40% { opacity: 0.35; }
+  52% { opacity: 1; text-shadow: 0 0 22px rgba(244, 184, 96, 0.6); }
+  100% { opacity: 1; text-shadow: 0 0 0 transparent; }
+}
+@keyframes bill {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* A poster catches the light under the pointer */
+.poster .img::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgba(255, 226, 170, 0.28), transparent 55%);
+  mix-blend-mode: soft-light; transition: opacity 0.25s;
+}
+.poster:hover .img::after { opacity: 1; }
+
+/* Primary buttons: the lamp flares when pressed */
+.btn-primary:active:not(:disabled) { box-shadow: 0 0 0 4px rgba(244, 184, 96, 0.25), 0 0 26px rgba(244, 184, 96, 0.45); }
+
+/* Downloads in progress: the sprocket holes run through the gate */
+.bar.running::before, .bar.running::after { left: -9px; animation: sprockets 0.5s linear infinite; }
+@keyframes sprockets { to { transform: translateX(9px); } }
+
+/* Dialogs open with an iris, like the old silent films */
+.modal { animation: iris 0.42s var(--dimmer) both; }
+@keyframes iris {
+  from { clip-path: circle(0% at 50% 50%); }
+  to { clip-path: circle(75% at 50% 50%); }
+}
+
+/* Notifications come out of the ticket booth */
+.toast { animation: dispense 0.35s var(--dimmer) both; transform-origin: right top; }
+@keyframes dispense {
+  from { opacity: 0; transform: translateX(28px) rotate(2deg); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Copying the room code punches the ticket */
+.code-chip { position: relative; }
+.code-chip::after {
+  content: ''; position: absolute; left: 13px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px;
+  border-radius: 50%; background: var(--velvet); transform: scale(0);
+}
+.code-chip.punched::after { animation: punch 0.3s cubic-bezier(0.3, 1.6, 0.5, 1) forwards; }
+@keyframes punch { to { transform: scale(1); } }
+.code-chip.punched .label { animation: stamp 0.3s ease; }
+@keyframes stamp { 50% { transform: scale(0.92); } }
+
+/* The projection booth: two reels that turn while the movie plays */
+.reels { display: flex; gap: 4px; margin-right: 6px; }
+.reels i { width: 26px; height: 26px; border-radius: 50%; background: var(--reel); opacity: 0.55; transition: opacity 0.3s; }
+.reels.turning i { opacity: 1; animation: spin 1.6s linear infinite; }
+.reels.turning i + i { animation-duration: 2.3s; }
+.playerbar { animation: booth 0.4s var(--dimmer) both; }
+@keyframes booth { from { transform: translateY(100%); } }
+
+/* Switches slide like a dimmer, and light up when on */
+.switch input:checked + i { box-shadow: 0 0 12px rgba(244, 184, 96, 0.35); }
+
+@media (prefers-reduced-motion: reduce) {
+  body::after { animation: none; }
+  .hero.intro .hero-bg, .hero.intro .hero-bg::after, .hero.intro h1 { animation: none; }
+}
+
+/* Selecting the code on the ticket keeps it legible */
+.code-chip b::selection { background: var(--velvet); color: var(--beam); }

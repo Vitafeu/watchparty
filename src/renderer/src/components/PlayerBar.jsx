@@ -17,6 +17,8 @@ export default function PlayerBar () {
 
   return (
     <div className="playerbar">
+      {/* Two reels that turn while the movie plays */}
+      <span className={'reels' + (!player.pause && !player.buffering ? ' turning' : '')} aria-hidden="true"><i /><i /></span>
       <button className="btn btn-icon round" disabled={locked} title={t('player.back10')} onClick={() => run(() => api.player.seekRelative(-10))}><IconRewind /></button>
       <button className="btn btn-primary btn-icon round" disabled={locked} title={t('player.playPause')} onClick={() => run(() => api.player.toggle())}>
         {player.pause ? <IconPlay /> : <IconPause />}

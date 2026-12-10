@@ -10,8 +10,13 @@ import { Poster, PosterRow } from '../components/Poster.jsx'
 import { Empty, Loading } from '../components/ui.jsx'
 import { IconPlay, IconSearch, IconSettings, IconGlobe } from '../components/Icons.jsx'
 
+// The house lights dim on the featured movie only once per session
+let introPlayed = false
+
 /** Home page. */
 export default function Home () {
+  const [intro] = useState(() => !introPlayed)
+  useEffect(() => { introPlayed = true }, [])
   const { api, settings, library, t } = useStore()
   const { navigate } = useRouter()
   const [rows, setRows] = useState(null)
@@ -37,7 +42,7 @@ export default function Home () {
       )}
 
       {hero && (
-        <div className="hero">
+        <div className={'hero' + (intro ? ' intro' : '')}>
           <div className="hero-bg" style={{ backgroundImage: `url(${img(hero.backdropPath, 'w1280')})` }} />
           <div className="hero-body">
             <span className="hero-kicker">{t('home.heroKicker')}</span>

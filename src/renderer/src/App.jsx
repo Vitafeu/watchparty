@@ -55,8 +55,11 @@ export default function App () {
     <div className="app">
       <Sidebar />
       <main className="main">
-        {/* The key forces a fresh state when the movie or the language changes */}
-        <Page key={lang + route.name + JSON.stringify(route.params)} {...route.params} />
+        {/* The key forces a fresh state when the movie or the language changes,
+            and replays the cut between two pages */}
+        <div className="cut" key={lang + route.name + JSON.stringify(route.params)}>
+          <Page {...route.params} />
+        </div>
       </main>
       <PlayerBar />
       <Toasts />

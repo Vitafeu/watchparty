@@ -2,6 +2,7 @@
  * @file Sidebar navigation, with counters for downloads and the watch party.
  */
 
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useRouter } from '../lib/router.jsx'
 import { useStore } from '../lib/store.jsx'
 import { IconHome, IconSearch, IconLibrary, IconDownload, IconUsers, IconSettings } from './Icons.jsx'
@@ -22,8 +23,16 @@ export default function Sidebar () {
   const active = route.name === 'movie' ? route.params.from ?? 'home' : route.name
   const dlCount = Object.values(downloads).filter((d) => d.phase !== 'seeding').length
 
+  // The aisle light glides to the active entry
+  const navRef = useRef(null)
+  const [light, setLight] = useState(null)
+  useLayoutEffect(() => {
+    const el = navRef.current?.querySelector('.nav-item.active')
+    setLight(el ? { top: el.offsetTop, height: el.offsetHeight } : null)
+  }, [active, party?.active])
+
   const item = ([id, Icon]) => (
-    <button key={id} className={'nav-item' + (active === id ? ' active' : '')} onClick={() => navigate(id)}>
+    <button key={id} className={'nav-item' + (active === id ? ' active' : '')} onClick={() => navigate(id)} aria-current={active === id ? 'page' : undefined}>
       <Icon />
       {t('nav.' + id)}
       {id === 'downloads' && dlCount > 0 && <span className="nav-count">{dlCount}</span>}
@@ -31,7 +40,8 @@ export default function Sidebar () {
   )
 
   return (
-    <nav className="sidebar">
+    <nav className="sidebar" ref={navRef}>
+      {light && <span className="aisle-light" aria-hidden="true" style={{ transform: `translateY(${light.top}px)`, height: light.height }} />}
       <div className="brand" aria-label="WatchParty"><span>Watch</span><span>Party</span></div>
       {ITEMS.map(item)}
       <div className="nav-spacer" />

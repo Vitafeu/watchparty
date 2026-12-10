@@ -8,6 +8,17 @@ import { IconBack, IconNext } from './Icons.jsx'
 import { useT } from '../lib/store.jsx'
 
 /**
+ * Moves the light that falls on a poster under the pointer.
+ *
+ * @param {import('react').MouseEvent<HTMLElement>} e Pointer move on the poster.
+ */
+function spotlight (e) {
+  const r = e.currentTarget.getBoundingClientRect()
+  e.currentTarget.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`)
+  e.currentTarget.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`)
+}
+
+/**
  * Clickable movie poster.
  *
  * @param {object} props
@@ -20,7 +31,7 @@ import { useT } from '../lib/store.jsx'
 export function Poster ({ movie, onClick, badge, footer, sub }) {
   const src = img(movie.posterPath)
   return (
-    <button className="poster" onClick={onClick} title={movie.title}>
+    <button className="poster" onClick={onClick} title={movie.title} onMouseMove={spotlight}>
       <div className="img">
         {src ? <img src={src} alt="" loading="lazy" /> : <div className="noimg">{movie.title}</div>}
         {movie.rating ? <span className="rating">★ {movie.rating.toFixed(1)}</span> : null}

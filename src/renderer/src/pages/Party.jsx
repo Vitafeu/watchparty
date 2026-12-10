@@ -148,7 +148,7 @@ function Room ({ party }) {
           <p className="page-sub">{hint}</p>
         </div>
         <div className="row">
-          <button className="code-chip" onClick={copy} title={t('party.copyCode')}>
+          <button className={'code-chip' + (copied ? ' punched' : '')} onClick={copy} title={t('party.copyCode')}>
             <span className="label">{copied ? t('party.copied') : t('party.code')}</span>
             <b>{party.code}</b>
             <IconCopy width={14} height={14} />
