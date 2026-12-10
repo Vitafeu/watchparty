@@ -1,0 +1,153 @@
+// Ajout (avec détection automatique) et gestion des sources de films
+import { useState } from 'react'
+import { useStore, useAction } from '../lib/store.jsx'
+import { Spinner } from './ui.jsx'
+import { IconGlobe, IconLink, IconPlus, IconTrash, IconCheck, IconRefresh } from './Icons.jsx'
+
+function AddSource ({ onAdded }) {
+  const { api, setSettings } = useStore()
+  const [input, setInput] = useState('')
+  const [apiKey, setApiKey] = useState('')
+  const [showKey, setShowKey] = useState(false)
+  const [detecting, setDetecting] = useState(false)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState(null)
+  const [run, busy] = useAction()
+
+  const detect = async () => {
+    setError(null)
+    setResult(null)
+    setDetecting(true)
+    try {
+      const r = await api.sources.detect(input, apiKey)
+      if (r.ok) setResult(r)
+      else setError("Je n'ai pas trouvé comment chercher sur ce site. Tu peux coller directement l'adresse d'une page de résultats en remplaçant le texte cherché par {q}, ou passer par Prowlarr / Jackett (option Torznab).")
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setDetecting(false)
+    }
+  }
+
+  const add = () =>
+    run(async () => {
+      const s = await api.sources.add({ ...result, apiKey })
+      setSettings(s)
+      setInput('')
+      setApiKey('')
+      setResult(null)
+      onAdded?.()
+    }, 'Source ajoutée')
+
+  return (
+    <div className="card" style={{ background: 'var(--bg-2)' }}>
+      <div className="row">
+        <div className="grow">
+          <input
+            className="input"
+            placeholder="Adresse du site, ex. exemple.org (ou URL avec {q})"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && input.trim() && !detecting && detect()}
+            spellCheck={false}
+          />
+        </div>
+        <button className="btn btn-primary" disabled={!input.trim() || detecting} onClick={detect}>
+          {detecting ? <Spinner /> : <IconGlobe />}
+          {detecting ? 'Analyse…' : 'Analyser'}
+        </button>
+      </div>
+
+      <button className="btn btn-sm btn-ghost" style={{ marginTop: 10 }} onClick={() => setShowKey((v) => !v)}>
+        {showKey ? 'Masquer' : 'Prowlarr / Jackett (Torznab) : clé API'}
+      </button>
+      {showKey && (
+        <div style={{ marginTop: 10 }}>
+          <input className="input" type="password" placeholder="Clé API Torznab (laisser vide pour un site web)" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+          <div className="small faint" style={{ marginTop: 6 }}>
+            Pour Prowlarr, colle l'adresse du flux Torznab d'un indexeur (bouton « Copy Torznab Feed ») ou de toute l'instance, et sa clé API.
+          </div>
+        </div>
+      )}
+
+      {detecting && (
+        <div className="alert info" style={{ marginTop: 12 }}>
+          J'essaie de comprendre comment fonctionne la recherche sur ce site. Ça peut prendre jusqu'à une minute si le site est protégé.
+        </div>
+      )}
+      {error && <div className="alert warn" style={{ marginTop: 12 }}>{error}</div>}
+
+      {result && (
+        <div className="alert info" style={{ marginTop: 12 }}>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <b>✓ {result.name}</b> · {result.type === 'torznab' ? 'Torznab' : result.render ? 'site (mode navigateur)' : 'site web'}
+              {result.searchUrl && <div className="small mono" style={{ marginTop: 4, opacity: 0.8, wordBreak: 'break-all' }}>{result.searchUrl}</div>}
+              {result.sample?.length > 0 && (
+                <ul className="sample">{result.sample.map((s) => <li key={s}>{s}</li>)}</ul>
+              )}
+            </div>
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={add}><IconPlus />Ajouter</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function SourceEditor () {
+  const { api, settings, setSettings, toast } = useStore()
+  const [testing, setTesting] = useState(null)
+  const [run] = useAction()
+  const sources = settings?.sources ?? []
+
+  const test = async (s) => {
+    setTesting(s.id)
+    try {
+      const r = await api.sources.test(s.id)
+      toast(r.count ? 'ok' : 'error', r.count ? `${s.name} : ${r.count} résultats pour « matrix »` : `${s.name} : aucun résultat`)
+    } catch (e) {
+      toast('error', `${s.name} : ${e.message}`)
+    } finally {
+      setTesting(null)
+    }
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <AddSource />
+      {sources.length > 0 && (
+        <div className="src-list">
+          {sources.map((s) => (
+            <div key={s.id} className="src">
+              <span className="pill" title={s.type === 'torznab' ? 'Torznab' : 'Site web'}>
+                {s.type === 'torznab' ? <IconLink width={13} height={13} /> : <IconGlobe width={13} height={13} />}
+                {s.type === 'torznab' ? 'Torznab' : s.render ? 'Navigateur' : 'Web'}
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <div className="src-name">{s.name}</div>
+                <div className="src-url">{s.searchUrl ?? s.url}</div>
+              </div>
+              <div className="row">
+                <button className="btn btn-sm btn-icon" title="Tester" disabled={testing === s.id} onClick={() => test(s)}>
+                  {testing === s.id ? <Spinner /> : <IconRefresh />}
+                </button>
+                <span className="switch" title={s.enabled ? 'Active' : 'Désactivée'}>
+                  <input type="checkbox" checked={s.enabled} onChange={(e) => run(async () => setSettings(await api.sources.update(s.id, { enabled: e.target.checked })))} />
+                  <i />
+                </span>
+                <button className="btn btn-sm btn-icon btn-danger" title="Supprimer" onClick={() => run(async () => setSettings(await api.sources.remove(s.id)))}>
+                  <IconTrash />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {!sources.length && (
+        <div className="small muted"><IconCheck width={13} height={13} style={{ verticalAlign: -2 }} /> Aucune source pour l'instant. Tu pourras en ajouter à tout moment dans les options.</div>
+      )}
+    </div>
+  )
+}
+

@@ -1,28 +1,13 @@
 import WebTorrent from "webtorrent";
 import { EventEmitter } from "node:events";
 import path from "node:path";
+import { destroyAsync, pickMainFile } from "../torrent/util.js";
 
 export const TORRENT_PORT = 42424;
-const VIDEO_EXT = /\.(mkv|mp4|avi|mov|webm|m4v|ts|wmv)$/i;
 
-// destroy() selon les versions : callback ou promesse. Garde-fou de 3 s si rien ne revient.
-function destroyAsync(obj) {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, 3000);
-    const done = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    try {
-      const r = obj.destroy(done);
-      if (r && typeof r.then === "function") r.then(done, done);
-    } catch {
-      done();
-    }
-  });
-}
-
-export class TorrentManager extends EventEmitter {
+// Torrent de la watchparty : un client dédié (port fixe pour que les membres
+// s'ajoutent comme pairs), coupé du réseau quand tout le monde a fini.
+export class PartyTorrent extends EventEmitter {
   constructor(downloadDir) {
     super();
     this.dir = downloadDir;
@@ -40,7 +25,9 @@ export class TorrentManager extends EventEmitter {
   }
 
   // source : lien magnet (string) ou contenu d'un .torrent (Buffer)
-  async start(source) {
+  // dir : dossier où se trouve (ou ira) le film
+  async start(source, { dir } = {}) {
+    if (dir) this.dir = dir;
     this.source = source;
     this.metadata = null;
     this.info = null;
@@ -147,11 +134,7 @@ export class TorrentManager extends EventEmitter {
       try {
         this.metadata = Buffer.from(torrent.torrentFile);
       } catch {}
-      const videos = torrent.files.filter((f) => VIDEO_EXT.test(f.name));
-      const pool = videos.length ? videos : torrent.files;
-      this.file = pool.reduce((a, b) => (b.length > a.length ? b : a));
-      for (const f of torrent.files) if (f !== this.file) f.deselect();
-      this.file.select();
+      this.file = pickMainFile(torrent);
       this.info = {
         infoHash: torrent.infoHash,
         name: this.file.name,
@@ -159,6 +142,14 @@ export class TorrentManager extends EventEmitter {
         path: path.join(this.dir, this.file.path),
       };
       console.log("[torrent] fichier choisi:", this.info.path);
+      this.emit("ready-info", {
+        infoHash: torrent.infoHash,
+        dir: this.dir,
+        rootName: torrent.name,
+        filePath: this.file.path,
+        fileSize: this.file.length,
+        torrentFile: this.metadata,
+      });
     });
 
     // les membres de la room deviennent des pairs dès que l'infohash est connu

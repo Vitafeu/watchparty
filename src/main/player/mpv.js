@@ -85,14 +85,21 @@ export class MpvPlayer extends EventEmitter {
   }
 
   // Ouvre un fichier (en pause). Réutilise la fenêtre mpv si elle existe déjà.
-  async open (file) {
+  // title : nom affiché dans la fenêtre au lieu du nom de fichier
+  async open (file, { title } = {}) {
+    const mediaTitle = typeof title === 'string' ? title.slice(0, 200) : ''
     if (this.proc && !this.sock) return // mpv est en train de démarrer
     if (this.proc && this.sock) {
       await this.command('loadfile', file, 'replace')
+      await this.command('set_property', 'force-media-title', mediaTitle).catch(() => {})
       await this.setPause(true)
       return
     }
-    this.#spawn(file)
+    this.#spawn(file, mediaTitle)
+  }
+
+  get isOpen () {
+    return !!this.proc
   }
 
   setPause (pause) {
@@ -158,7 +165,7 @@ export class MpvPlayer extends EventEmitter {
     }
   }
 
-  #spawn (file) {
+  #spawn (file, mediaTitle = '') {
     try { fs.unlinkSync(this.sockPath) } catch {}
 
     if (!fs.existsSync(file)) {
@@ -171,7 +178,8 @@ export class MpvPlayer extends EventEmitter {
       '--pause=yes',
       '--keep-open=yes',
       '--hwdec=auto-safe',
-      '--title=WatchParty',
+      '--title=${media-title} — WatchParty',
+      ...(mediaTitle ? ['--force-media-title=' + mediaTitle] : []),
       '--msg-level=all=warn',
       ...EXTRA_ARGS,
       '--',

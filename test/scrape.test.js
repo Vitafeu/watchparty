@@ -1,0 +1,92 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { scrapeResults, scrapeHome, scrapeDetail, parseOpenSearch } from '../src/main/sources/html/scrape.js'
+import { detectSource } from '../src/main/sources/html/detect.js'
+import { infoHashFromMagnet } from '../src/main/sources/magnet.js'
+import { parseResults, isCapsXml } from '../src/main/sources/torznab.js'
+
+const H = 'c12fe1c06bba254a9dc9f519b335aa7c1367a88a'
+
+const magnetPage = `
+<table class="list">
+  <thead><tr><th>Name</th><th>Size</th><th>SE</th><th>LE</th></tr></thead>
+  <tbody>
+    <tr><td><a href="/t/1">Big.Buck.Bunny.2008.1080p.BluRay.x264</a> <a href="magnet:?xt=urn:btih:${H}&dn=Big.Buck.Bunny.2008.1080p.BluRay.x264">m</a></td><td>1.2 GB</td><td>120</td><td>4</td></tr>
+    <tr><td><a href="/t/2">Sintel.2010.720p.WEB-DL</a> <a href="magnet:?xt=urn:btih:${H.replace('c', 'd')}&dn=Sintel">m</a></td><td>700 MB</td><td>30</td><td>1</td></tr>
+  </tbody>
+</table>`
+
+const tablePage = `
+<table><tr><th>Torrent</th><th>Taille</th><th>Seeders</th><th>Leechers</th></tr>
+<tr><td><a href="/cat/films">Films</a> <a href="/torrent/42/big-buck-bunny">Big.Buck.Bunny.2008.MULTi.1080p.BluRay.x265</a></td><td>2,1 Go</td><td>55</td><td>3</td></tr>
+<tr><td><a href="/torrent/43/sintel">Sintel.2010.FRENCH.720p.WEBRip</a></td><td>900 Mo</td><td>12</td><td>0</td></tr>
+<tr><td><a href="/torrent/44/tears">Tears.of.Steel.2012.1080p.WEB-DL</a></td><td>1.1 Go</td><td>8</td><td>2</td></tr>
+</table>`
+
+test('stratégie magnet + colonnes SE/LE', () => {
+  const { results, strategy } = scrapeResults(magnetPage, 'https://ex.test/search?q=x')
+  assert.equal(strategy, 'magnet')
+  assert.equal(results.length, 2)
+  assert.equal(results[0].name, 'Big.Buck.Bunny.2008.1080p.BluRay.x264')
+  assert.equal(results[0].seeders, 120)
+  assert.equal(results[0].leechers, 4)
+  assert.ok(results[0].size > 1024 ** 3)
+  assert.equal(results[0].detailUrl, 'https://ex.test/t/1')
+})
+
+test('stratégie tableau : magnet sur la page de détail', () => {
+  const { results, strategy } = scrapeResults(tablePage, 'https://ex.test/recherche/x')
+  assert.equal(strategy, 'table')
+  assert.equal(results.length, 3)
+  assert.equal(results[0].name, 'Big.Buck.Bunny.2008.MULTi.1080p.BluRay.x265')
+  assert.equal(results[0].detailUrl, 'https://ex.test/torrent/42/big-buck-bunny')
+  assert.equal(results[0].seeders, 55)
+  assert.equal(results[1].leechers, 0)
+})
+
+test('page de détail', () => {
+  const d = scrapeDetail(`<a href="magnet:?xt=urn:btih:${H}">Magnet</a>`, 'https://ex.test/')
+  assert.equal(infoHashFromMagnet(d.magnet), H)
+})
+
+test('accueil : formulaire et OpenSearch', () => {
+  const home = scrapeHome(`<title>Ex</title><link rel="search" type="application/opensearchdescription+xml" href="/os.xml">
+    <form action="/search" method="get"><input name="q"><input type="hidden" name="cat" value="all"></form>`, 'https://ex.test/')
+  assert.equal(home.openSearch, 'https://ex.test/os.xml')
+  assert.equal(home.formTemplates[0], 'https://ex.test/search?cat=all&q={q}')
+  assert.equal(parseOpenSearch('<OpenSearchDescription><Url type="text/html" template="https://ex.test/s/{searchTerms}/{startPage?}"/></OpenSearchDescription>'), 'https://ex.test/s/{q}/')
+})
+
+test('détection complète sur un faux site', async () => {
+  const pages = {
+    'https://ex.test/': '<html><head><title>Ex Torrents</title></head><body>' + 'x'.repeat(300) + '<form action="/recherche" method="get"><input type="text" name="query"></form></body></html>',
+    'https://ex.test/recherche?query=matrix': tablePage
+  }
+  const res = await detectSource('ex.test', {
+    fetchPage: async (url) => {
+      if (!(url in pages)) throw new Error('404 ' + url)
+      return { html: pages[url], finalUrl: url }
+    }
+  })
+  assert.equal(res.ok, true)
+  assert.equal(res.type, 'html')
+  assert.equal(res.searchUrl, 'https://ex.test/recherche?query={q}')
+  assert.equal(res.name, 'Ex Torrents')
+})
+
+test('Torznab', () => {
+  assert.ok(isCapsXml('<?xml version="1.0"?><caps><server title="Prowlarr"/></caps>'))
+  const xml = `<?xml version="1.0"?><rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
+    <item><title>Big.Buck.Bunny.2008.1080p</title><link>http://localhost:9696/dl/1</link><size>1000</size>
+      <torznab:attr name="seeders" value="10"/><torznab:attr name="peers" value="14"/>
+      <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:${H}"/></item>
+    <item><title>Sintel</title><enclosure url="http://localhost:9696/dl/2" length="500"/></item>
+  </channel></rss>`
+  const r = parseResults(xml)
+  assert.equal(r.length, 2)
+  assert.equal(r[0].seeders, 10)
+  assert.equal(r[0].leechers, 4)
+  assert.ok(r[0].magnet)
+  assert.equal(r[1].torrentUrl, 'http://localhost:9696/dl/2')
+  assert.equal(r[1].size, 500)
+})

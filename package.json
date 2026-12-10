@@ -1,13 +1,17 @@
 {
   "name": "watchparty",
-  "version": "0.1.0",
-  "description": "Watch party P2P : regarde un film en synchro, chacun avec sa copie locale",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Films et séries, seul ou en watchparty P2P synchronisée",
   "type": "module",
-  "main": "src/main.js",
+  "main": "out/main/index.js",
   "scripts": {
-    "start": "electron .",
-    "dist:linux": "node scripts/check-vendor.mjs linux && electron-builder --linux",
-    "dist:win": "node scripts/check-vendor.mjs win && electron-builder --win"
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "build": "electron-vite build",
+    "test": "node --test test/*.test.js",
+    "dist:linux": "node scripts/check-vendor.mjs linux && electron-vite build && electron-builder --linux",
+    "dist:win": "node scripts/check-vendor.mjs win && electron-vite build && electron-builder --win"
   },
   "build": {
     "appId": "ch.vitafeu.watchparty",
@@ -16,7 +20,7 @@
       "output": "dist"
     },
     "files": [
-      "src/**/*",
+      "out/**/*",
       "package.json"
     ],
     "npmRebuild": false,
@@ -50,16 +54,22 @@
       "allowToChangeInstallationDirectory": true
     }
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "dependencies": {
+    "cheerio": "^1.2.0",
+    "fast-xml-parser": "^5.12.1",
     "hyperdht": "^6.37.0",
     "hyperswarm": "^4.17.2",
     "webtorrent": "^3.0.21"
   },
   "devDependencies": {
-    "electron": "^45.6.1",
-    "electron-builder": "^26.18.0"
+    "@fontsource-variable/inter": "^5.3.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.2"
   }
 }

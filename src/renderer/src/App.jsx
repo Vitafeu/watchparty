@@ -1,0 +1,57 @@
+import { useStore } from './lib/store.jsx'
+import { useRouter } from './lib/router.jsx'
+import Sidebar from './components/Sidebar.jsx'
+import PlayerBar from './components/PlayerBar.jsx'
+import { Loading } from './components/ui.jsx'
+import Onboarding from './pages/Onboarding.jsx'
+import Home from './pages/Home.jsx'
+import Search from './pages/Search.jsx'
+import Movie from './pages/Movie.jsx'
+import Library from './pages/Library.jsx'
+import Downloads from './pages/Downloads.jsx'
+import Party from './pages/Party.jsx'
+import Settings from './pages/Settings.jsx'
+
+const PAGES = { home: Home, search: Search, movie: Movie, library: Library, downloads: Downloads, party: Party, settings: Settings }
+
+function Toasts () {
+  const { toasts } = useStore()
+  return (
+    <div className="toasts" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className={'toast ' + t.kind}>
+          <span>{t.kind === 'error' ? '⚠' : '✓'}</span>
+          <span>{t.text}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export default function App () {
+  const { settings } = useStore()
+  const { route } = useRouter()
+
+  if (!settings) return <Loading />
+  if (!settings.onboarded) {
+    return (
+      <>
+        <Onboarding />
+        <Toasts />
+      </>
+    )
+  }
+
+  const Page = PAGES[route.name] ?? Home
+  return (
+    <div className="app">
+      <Sidebar />
+      <main className="main">
+        {/* la clé force un nouvel état quand on passe d'un film à l'autre */}
+        <Page key={route.name + JSON.stringify(route.params)} {...route.params} />
+      </main>
+      <PlayerBar />
+      <Toasts />
+    </div>
+  )
+}

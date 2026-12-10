@@ -1,0 +1,186 @@
+// Gestion des sources configurées par l'utilisateur : détection, recherche
+// sur toutes les sources en parallèle, dédoublonnage, résolution du lien final.
+// L'interface ne voit jamais les URL : elle manipule des identifiants de résultat.
+
+import crypto from 'node:crypto'
+import { fetchPage, fetchText, request } from '../services/http.js'
+import { detectSource, fillTemplate } from './html/detect.js'
+import { scrapeResults, scrapeDetail } from './html/scrape.js'
+import * as torznab from './torznab.js'
+import { infoHashFromMagnet } from './magnet.js'
+import { parseRelease, normalizeTitle } from '../media/release.js'
+
+const MAX_CACHE = 3000
+const MAX_TORRENT = 5 * 1024 * 1024
+
+function withTimeout (promise, ms, label) {
+  let t
+  return Promise.race([
+    promise.finally(() => clearTimeout(t)),
+    new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${label} : délai dépassé`)), ms) })
+  ])
+}
+
+const sameSite = (url, origin) => {
+  try {
+    const a = new URL(url).hostname.replace(/^www\./, '')
+    const b = new URL(origin).hostname.replace(/^www\./, '')
+    return a === b || a.endsWith('.' + b) || b.endsWith('.' + a)
+  } catch {
+    return false
+  }
+}
+
+export class SourceManager {
+  constructor (settings) {
+    this.settings = settings
+    this.results = new Map() // id -> résultat complet (avec URLs)
+  }
+
+  // ---------- configuration ----------
+
+  async detect (input, { apiKey } = {}) {
+    return detectSource(input, {
+      fetchPage,
+      torznabCaps: async (url) => {
+        const { html } = await fetchText(torznab.capsUrl(url, apiKey), { timeout: 10000 })
+        return torznab.isCapsXml(html)
+      },
+      log: (m) => console.log('[detect]', m)
+    })
+  }
+
+  /** Test rapide d'une source enregistrée */
+  async test (id) {
+    const s = this.settings.get().sources.find((x) => x.id === id)
+    if (!s) throw new Error('Source introuvable')
+    const { results } = await this.#searchOne(s, { query: 'matrix' })
+    return { count: results.length, sample: results.slice(0, 3).map((r) => r.name) }
+  }
+
+  // ---------- recherche ----------
+
+  async #searchOne (s, { query, imdbId }) {
+    if (s.type === 'torznab') {
+      const run = async (params) => {
+        const { html } = await fetchText(torznab.searchUrl(s.url, s.apiKey, params), { timeout: 25000 })
+        return torznab.parseResults(html)
+      }
+      let results = imdbId ? await run({ imdbId }).catch(() => []) : []
+      if (!results.length) results = await run({ query })
+      return { results }
+    }
+    const url = fillTemplate(s.searchUrl, query)
+    const page = await fetchPage(url, { render: s.render })
+    return scrapeResults(page.html, page.finalUrl || url)
+  }
+
+  /**
+   * Cherche sur toutes les sources actives.
+   * @returns {{ results, errors }} results sans aucune URL (identifiant opaque)
+   */
+  async search ({ query, imdbId }) {
+    const q = String(query ?? '').trim().slice(0, 200)
+    if (!q) return { results: [], errors: [] }
+    const sources = this.settings.get().sources.filter((s) => s.enabled)
+    if (!sources.length) return { results: [], errors: [], noSources: true }
+
+    const settled = await Promise.allSettled(
+      sources.map((s) => withTimeout(this.#searchOne(s, { query: q, imdbId }), s.render ? 60000 : 30000, s.name))
+    )
+
+    const errors = []
+    const merged = new Map()
+    settled.forEach((r, i) => {
+      const s = sources[i]
+      if (r.status === 'rejected') {
+        errors.push({ source: s.name, message: r.reason?.message ?? String(r.reason) })
+        return
+      }
+      for (const raw of r.value.results) {
+        const infoHash = raw.infoHash || infoHashFromMagnet(raw.magnet)
+        const key = infoHash || `${normalizeTitle(raw.name)}|${Math.round((raw.size || 0) / 1e7)}`
+        const prev = merged.get(key)
+        if (prev && (prev.seeders ?? -1) >= (raw.seeders ?? -1)) {
+          if (!prev.sources.includes(s.name)) prev.sources.push(s.name)
+          continue
+        }
+        merged.set(key, {
+          ...raw,
+          infoHash,
+          sourceId: s.id,
+          sources: prev ? [...new Set([s.name, ...prev.sources])] : [s.name]
+        })
+      }
+    })
+
+    const results = [...merged.values()].map((r) => {
+      const id = crypto.randomUUID()
+      this.results.set(id, r)
+      if (this.results.size > MAX_CACHE) this.results.delete(this.results.keys().next().value)
+      return {
+        id,
+        name: r.name,
+        size: r.size || 0,
+        seeders: r.seeders,
+        leechers: r.leechers,
+        sourceName: r.sources.join(', '),
+        infoHash: r.infoHash ?? null,
+        parsed: parseRelease(r.name)
+      }
+    })
+    return { results, errors }
+  }
+
+  /** Infos internes d'un résultat (main uniquement) */
+  get (id) {
+    return this.results.get(id) ?? null
+  }
+
+  // ---------- résolution du lien final ----------
+
+  /** -> { magnet } ou { torrent: Buffer } */
+  async resolve (id) {
+    const r = this.results.get(id)
+    if (!r) throw new Error('Résultat expiré : relance la recherche.')
+    const source = this.settings.get().sources.find((s) => s.id === r.sourceId)
+    if (r.magnet) return { magnet: r.magnet }
+
+    if (r.torrentUrl) {
+      const got = await this.#download(r.torrentUrl, source)
+      if (got) return got
+    }
+    if (r.detailUrl && source?.type === 'html') {
+      if (!sameSite(r.detailUrl, source.url)) throw new Error('Lien de détail hors du site de la source')
+      const page = await fetchPage(r.detailUrl, { render: source.render })
+      const found = scrapeDetail(page.html, page.finalUrl || r.detailUrl)
+      if (found?.magnet) {
+        r.magnet = found.magnet
+        return { magnet: found.magnet }
+      }
+      if (found?.torrentUrl) {
+        const got = await this.#download(found.torrentUrl, source)
+        if (got) return got
+      }
+    }
+    throw new Error('Impossible de récupérer le torrent sur la source.')
+  }
+
+  async #download (url, source) {
+    // Prowlarr/Jackett redirigent parfois vers un lien magnet : on suit les redirections à la main
+    let current = url
+    for (let i = 0; i < 5; i++) {
+      if (source?.type === 'html' && !sameSite(current, source.url)) throw new Error('Lien .torrent hors du site de la source')
+      const res = await request(current, { redirect: 'manual', maxBytes: MAX_TORRENT, timeout: 20000 })
+      if (res.redirect) {
+        if (res.redirect.startsWith('magnet:')) return infoHashFromMagnet(res.redirect) ? { magnet: res.redirect } : null
+        current = new URL(res.redirect, current).href
+        continue
+      }
+      // un .torrent est un dictionnaire bencodé : il commence par "d"
+      if (res.body[0] === 0x64) return { torrent: res.body }
+      return null
+    }
+    return null
+  }
+}
