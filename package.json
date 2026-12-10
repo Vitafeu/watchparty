@@ -73,7 +73,8 @@
     "webtorrent": "^3.0.21"
   },
   "devDependencies": {
-    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/big-shoulders-display": "^5.3.1",
+    "@fontsource-variable/instrument-sans": "^5.3.1",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",

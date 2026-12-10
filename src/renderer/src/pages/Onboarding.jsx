@@ -98,7 +98,7 @@ export default function Onboarding () {
   const pages = [
     <>
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <div className="logo" style={{ width: 52, height: 52, fontSize: 20, borderRadius: 15 }}>▶</div>
+        <div className="brand brand-lg" aria-label="WatchParty"><span>Watch</span><span>Party</span></div>
         <div style={{ width: 200 }}><LanguageSelect /></div>
       </div>
       <h2>{t('onb.welcome.title')}</h2>

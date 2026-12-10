@@ -32,7 +32,7 @@ export default function Sidebar () {
 
   return (
     <nav className="sidebar">
-      <div className="brand"><span className="logo">▶</span>WatchParty</div>
+      <div className="brand" aria-label="WatchParty"><span>Watch</span><span>Party</span></div>
       {ITEMS.map(item)}
       <div className="nav-spacer" />
       {party?.active && route.name !== 'party' && (
