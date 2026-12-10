@@ -65,6 +65,52 @@ Le plus simple : installer Prowlarr, y ajouter ses indexeurs, puis « Connecter 
 La clé API est lue dans le `config.xml` de Prowlarr (`C:\ProgramData\Prowlarr` sous Windows, `~/.config/Prowlarr`
 ou `~/.config/prowlarr` sous Linux), et la recherche passe par `/api/v1/search` sur tous les indexeurs à la fois.
 
+### Prowlarr et sources : risques et précautions
+
+Prowlarr ne fait que chercher : il interroge les indexeurs qu'on lui ajoute et renvoie des liens.
+Les risques viennent surtout de ce qu'on télécharge, du protocole BitTorrent et de la façon dont Prowlarr est installé.
+
+**1. Droit d'auteur (le risque principal).**
+En Suisse, télécharger une œuvre publiée pour son usage privé est en principe toléré (art. 19 LDA), mais
+**mettre une œuvre à disposition d'autres personnes est interdit**, même sans le vouloir. Or BitTorrent envoie
+des morceaux du fichier aux autres pendant qu'il le télécharge : chaque téléchargement d'un film protégé est
+donc aussi un partage. Les logiciels et les jeux ne sont jamais couverts par l'usage privé. Ailleurs (France,
+Allemagne, etc.), même le simple téléchargement est souvent illégal et surveillé.
+- Ne télécharger que des contenus libres de droits ou sous licence libre (films du domaine public, Creative
+  Commons, films Blender, Internet Archive...), ou pour lesquels on a les droits.
+- Choisir des indexeurs qui ne proposent que ce type de contenu.
+- Un VPN cache l'adresse IP mais ne rend rien légal.
+- WatchParty ferme un torrent dès la fin du téléchargement (réglable) : cela limite le partage, mais ne
+  l'empêche pas pendant le téléchargement.
+
+**2. Fichiers piégés.** Les indexeurs publics contiennent de fausses releases : `.exe`, raccourcis `.lnk`,
+archives protégées par mot de passe, « codecs » à installer.
+- WatchParty refuse un torrent sans vidéo et ne lit que le fichier vidéo, avec mpv.
+- Ne jamais lancer un autre fichier du dossier téléchargé, ni installer quoi que ce soit qu'une release demande.
+- Garder mpv et WatchParty à jour (le lecteur est la seule chose qui ouvre le fichier).
+
+**3. Exposition de Prowlarr sur le réseau.** Prowlarr est un serveur web (port 9696) qui détient les comptes
+des indexeurs et une clé API qui donne tout pouvoir sur lui.
+- Laisser l'authentification activée (Settings > General > Security), avec un mot de passe solide.
+- Ne jamais ouvrir le port 9696 sur la box ni l'exposer sur Internet.
+- Ne pas partager la clé API ni le `config.xml`. WatchParty la chiffre (safeStorage) et ne la montre jamais.
+  En cas de doute : Settings > General > API Key > régénérer, puis « Connecter Prowlarr » à nouveau.
+
+**4. Installation.** Ne télécharger Prowlarr que depuis prowlarr.com ou github.com/Prowlarr/Prowlarr, et le
+garder à jour. Sous Windows, l'installeur demande les droits administrateur pour installer un service ;
+ce n'est pas une raison d'accepter un installeur venu d'ailleurs.
+
+**5. Vie privée.** Sur BitTorrent, son adresse IP est visible de tous les pairs, y compris des sociétés
+qui surveillent les échanges pour les ayants droit. En watchparty, les membres de la room voient aussi l'adresse
+IP des autres.
+
+**6. Comptes sur les trackers privés.** Ils exigent souvent de repartager (ratio) et interdisent certains
+clients. WatchParty ne repartage pas par défaut : vérifier leurs règles avant d'y relier son compte, sous peine
+de bannissement.
+
+**7. Sites protégés par une vérification anti-robots.** WatchParty ne contourne pas ces protections, et ce dépôt
+n'en fournira pas les moyens.
+
 ## Données
 
 - Réglages et index de la librairie : dossier `userData` d'Electron (`%APPDATA%\watchparty` sous Windows, `~/.config/watchparty` sous Linux).
