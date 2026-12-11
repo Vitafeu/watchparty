@@ -103,6 +103,46 @@ once everyone has it). Moving to another movie closes the players and downloads 
 Room options: guests may control playback, auto-launch (the player opens for everyone when the host
 opens it) and auto-close (it closes for everyone when the host closes it).
 
+## Watch Together: during the movie
+
+- **Over the video**: chat messages and reactions show at the bottom left of the mpv window, and
+  who paused, played or jumped (and where) at the top left, so nobody has to leave full screen.
+- **Reactions**: 😂 😮 😱 👏 ❤️ 🔥 from the room page or with Ctrl+1…6 in the player.
+- **Wait for me**: any member, even without playback control, can ask for a pause (button, or H in
+  the player); the host's player pauses, which pauses everyone. The host also pauses when a member
+  who was watching loses the connection.
+- **Next**: at the end of an episode, the host counts down 10 s (shown to everyone, N or Cancel
+  stops it), then the next episode of the season, or the next one on disk, starts for everyone.
+  After a movie, the next item of the queue comes instead.
+- **Queue**: the host lines up what comes next (movies, episodes, seasons of the library). The first
+  item downloads in the background on every member's computer (a normal solo download), so it is
+  ready when the room gets to it.
+- **Invitation links**: `watchparty://join/<code>` opens WatchParty on the lobby with the code filled
+  in (joining stays a click). The link is registered with the system by the installer; in development,
+  Electron registers it for the current session.
+
+## Resume, history and new episodes
+
+Positions are recorded while the player plays, alone or in a room (`history.json` next to the
+settings). A movie or episode can be resumed where it was left ("Resume at 42:10", or "From the
+start"); in a room, the host's position is used and the others join it. What was watched to the end
+is marked with a tick, and the home page offers "Continue watching": movies started, and for each
+series the episode in progress or the next one on disk. Alone, the next episode starts by itself after
+a 10 s countdown.
+
+For the series in My list, TMDB is asked every 6 hours for the last aired episode; a new one shows in
+"New episodes" on the home page, with a notification. Opening it goes to that episode's versions.
+
+The library offers to free space: the movies and episodes watched to the end are listed with their
+size, and only the ticked files are deleted, after a click (a warning shows when the disk is
+almost full).
+
+## Keyboard shortcuts
+
+Ctrl+K quick search (library and My list as you type, Enter searches everywhere), Space and ←/→ to
+control the player from the app, Ctrl+1…5 for the pages, Alt+← to go back, ? for the list. In the mpv
+window: H wait for me, Ctrl+1…6 reactions, N cancel the next episode.
+
 ## Context menus and My list
 
 A right click opens a menu almost everywhere: posters (open, add to My list, copy the title, TMDB page;

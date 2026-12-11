@@ -24,6 +24,9 @@ export function StoreProvider ({ children }) {
   const [party, setParty] = useState(null)
   const [player, setPlayer] = useState({ open: false })
   const [toasts, setToasts] = useState([])
+  const [history, setHistory] = useState([])
+  const [updates, setUpdates] = useState([])
+  const [invite, setInvite] = useState(null)
   const toastId = useRef(0)
 
   // Interface language (English until the settings are loaded)
@@ -49,7 +52,13 @@ export function StoreProvider ({ children }) {
     api.library.list().then(setLibrary)
     api.downloads.snapshot().then(setDownloads)
     api.party.state().then(setParty)
+    api.history.list().then(setHistory)
+    api.updates.list().then(setUpdates)
+    api.party.takeInvite().then((c) => c && setInvite({ code: c, at: Date.now() })).catch(() => {})
     const offs = [
+      api.on('history', setHistory),
+      api.on('updates', setUpdates),
+      api.on('invite', (c) => setInvite({ code: c, at: Date.now() })),
       api.on('settings', (s) => {
         setSettings(s)
         refreshInfo()
@@ -69,13 +78,13 @@ export function StoreProvider ({ children }) {
   }, [party?.active])
 
   const value = useMemo(
-    () => ({ api, t, lang, settings, setSettings, info, refreshInfo, library, downloads, party, player, toasts, toast }),
-    [t, lang, settings, info, refreshInfo, library, downloads, party, player, toasts, toast]
+    () => ({ api, t, lang, settings, setSettings, info, refreshInfo, library, downloads, party, player, toasts, toast, history, updates, invite, setInvite }),
+    [t, lang, settings, info, refreshInfo, library, downloads, party, player, toasts, toast, history, updates, invite]
   )
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>
 }
 
-/** @returns {object} Global state: `api`, `t`, `lang`, `settings`, `library`, `downloads`, `party`, `player`, `toast`... */
+/** @returns {object} Global state: `api`, `t`, `lang`, `settings`, `library`, `downloads`, `party`, `player`, `toast`, `history`, `updates`, `invite`... */
 export const useStore = () => useContext(StoreCtx)
 
 /** @returns {(key: string, vars?: object) => string} Translation function of the current language. */

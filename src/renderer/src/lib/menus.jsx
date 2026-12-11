@@ -5,6 +5,8 @@
 import { useCallback } from 'react'
 import { useStore } from './store.jsx'
 import { IconHeart, IconCopy, IconExternal, IconPlay } from '../components/Icons.jsx'
+import { historyMap, watchState } from './watch.js'
+import { fmtTime } from './format.js'
 
 /**
  * Copies a text to the clipboard.
@@ -100,5 +102,33 @@ export function FavoriteButton ({ item }) {
     >
       <IconHeart width={18} height={18} />
     </button>
+  )
+}
+
+/**
+ * Play button that resumes where the movie was left ("Resume at 42:10"), with a smaller
+ * "From the start" next to it; a plain "Watch" when there is nothing to resume.
+ *
+ * @param {object} props
+ * @param {string} props.ih Info hash.
+ * @param {{ season: number, episode: number }|null} [props.ep] Episode of a series.
+ * @param {(fromStart: boolean) => void} props.onPlay Starts playback.
+ * @param {boolean} [props.large] Large buttons.
+ * @param {boolean} [props.disabled] Disabled.
+ */
+export function ResumeButtons ({ ih, ep = null, onPlay, large = false, disabled = false }) {
+  const { history, t } = useStore()
+  const ws = watchState(historyMap(history), ih, ep)
+  const size = large ? ' btn-lg' : ''
+  if (!ws.resume) {
+    return <button className={'btn btn-primary' + size} disabled={disabled} onClick={() => onPlay(false)}><IconPlay />{t('common.watch')}</button>
+  }
+  return (
+    <>
+      <button className={'btn btn-primary resume' + size} disabled={disabled} onClick={() => onPlay(false)} style={{ '--p': ws.ratio }}>
+        <IconPlay />{t('watch.resumeAt', { time: fmtTime(ws.resume) })}
+      </button>
+      <button className={'btn btn-ghost' + size} disabled={disabled} onClick={() => onPlay(true)}>{t('watch.fromStart')}</button>
+    </>
   )
 }

@@ -5,21 +5,24 @@
 import { useEffect, useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
-import { img, fmtBytes, fmtPercent, epLabel } from '../lib/format.js'
+import { img, fmtBytes, fmtPercent, epLabel, fmtTime } from '../lib/format.js'
 import { Poster } from '../components/Poster.jsx'
 import { ReleaseTags } from '../components/ReleaseList.jsx'
 import { Empty, Modal, Progress, Tabs } from '../components/ui.jsx'
-import { IconPlay, IconPause, IconUsers, IconFolder, IconTrash, IconLibrary, IconSearch, IconFilm, IconRefresh } from '../components/Icons.jsx'
+import { IconPlay, IconPause, IconUsers, IconFolder, IconTrash, IconLibrary, IconSearch, IconFilm, IconRefresh, IconCheck } from '../components/Icons.jsx'
 import { openMenu } from '../components/ContextMenu.jsx'
-import { useMediaMenu, copyText } from '../lib/menus.jsx'
+import { useMediaMenu, copyText, ResumeButtons } from '../lib/menus.jsx'
+import { historyMap, watchState } from '../lib/watch.js'
 
 /**
  * Space used by the movies and free space on the drive of the movies folder.
  *
  * @param {object} props
  * @param {{ used: number, free: number, total: number, drive: string|null }|null} props.disk Disk usage, or null while loading.
+ * @param {() => void} props.onCleanup Opens the cleanup dialog.
+ * @param {number} props.watchedSize Size of what was watched to the end (0 hides the cleanup line).
  */
-function StorageCard ({ disk }) {
+function StorageCard ({ disk, onCleanup, watchedSize }) {
   const { t } = useStore()
   if (!disk) return null
   const { used, free, total, drive } = disk
@@ -40,6 +43,12 @@ function StorageCard ({ disk }) {
           </div>
         )}
       </div>
+      {watchedSize > 0 && (
+        <div className={'storage-clean' + (total && (free < 15e9 || free / total < 0.1) ? ' low' : '')}>
+          <span>{total && (free < 15e9 || free / total < 0.1) ? t('cleanup.low', { size: fmtBytes(watchedSize) }) : t('cleanup.hint', { size: fmtBytes(watchedSize) })}</span>
+          <button className="btn btn-sm" onClick={onCleanup}><IconTrash />{t('cleanup.open')}</button>
+        </div>
+      )}
       {total > 0 && (
         <>
           <div className="storage-bar" role="img" aria-label={t('library.diskUsage')}>
@@ -54,6 +63,85 @@ function StorageCard ({ disk }) {
         </>
       )}
     </div>
+  )
+}
+
+/**
+ * Free space: lists what was watched to the end (movies, episodes) with its size, to delete
+ * the files the user ticks. Nothing is deleted without the click on the button.
+ *
+ * @param {object} props
+ * @param {object[]} props.items Library items (with `diskSize`).
+ * @param {Map<string, object>} props.hmap Watch history (see historyMap).
+ * @param {() => void} props.onClose Closes the dialog.
+ */
+function CleanupModal ({ items, hmap, onClose }) {
+  const { api, downloads, party, toast, t } = useStore()
+  const [run, busy] = useAction()
+  const inUse = (ih) => !!downloads[ih] || party?.torrent?.infoHash === ih
+  const rows = []
+  for (const it of items) {
+    if (it.status !== 'done' || inUse(it.infoHash)) continue
+    if (it.meta.mediaType !== 'tv') {
+      if (watchState(hmap, it.infoHash).watched && it.available) rows.push({ key: it.infoHash, it, ep: null, size: it.diskSize, label: it.meta.title })
+      continue
+    }
+    for (const e of it.episodes) {
+      if (!e.episode || !e.available) continue
+      const ep = { season: e.season, episode: e.episode }
+      if (watchState(hmap, it.infoHash, ep).watched) rows.push({ key: `${it.infoHash}:${e.season}:${e.episode}`, it, ep, size: e.fileSize ?? 0, label: `${it.meta.title} ${epLabel(e.season, e.episode)}` })
+    }
+  }
+  const [picked, setPicked] = useState(() => new Set(rows.map((r) => r.key)))
+  const total = rows.filter((r) => picked.has(r.key)).reduce((n, r) => n + r.size, 0)
+  const toggle = (k) => setPicked((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n })
+
+  const confirm = () =>
+    run(async () => {
+      // Grouped by download: whole movies, or a list of episodes
+      const byHash = new Map()
+      for (const r of rows) {
+        if (!picked.has(r.key)) continue
+        if (!r.ep) byHash.set(r.it.infoHash, { infoHash: r.it.infoHash })
+        else {
+          const g = byHash.get(r.it.infoHash) ?? { infoHash: r.it.infoHash, episodes: [] }
+          g.episodes.push(r.ep)
+          byHash.set(r.it.infoHash, g)
+        }
+      }
+      const n = await api.library.cleanup([...byHash.values()])
+      toast('ok', t('cleanup.done', { count: n, size: fmtBytes(total) }))
+      onClose()
+    })
+
+  return (
+    <Modal
+      title={t('cleanup.title')}
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn btn-ghost" onClick={onClose}>{t('common.cancel')}</button>
+          <button className="btn btn-danger" disabled={busy || !picked.size} onClick={confirm}><IconTrash />{t('cleanup.delete', { size: fmtBytes(total) })}</button>
+        </>
+      }
+    >
+      {rows.length
+        ? (
+          <>
+            <p className="muted small">{t('cleanup.help')}</p>
+            <div className="cleanup-list">
+              {rows.map((r) => (
+                <label key={r.key} className="cleanup-row">
+                  <input type="checkbox" checked={picked.has(r.key)} onChange={() => toggle(r.key)} />
+                  <span className="grow">{r.label}</span>
+                  <span className="muted small">{fmtBytes(r.size)}</span>
+                </label>
+              ))}
+            </div>
+          </>
+          )
+        : <p className="muted">{t('cleanup.nothing')}</p>}
+    </Modal>
   )
 }
 
@@ -109,7 +197,8 @@ async function verifyShow (api, items) {
  * @param {() => void} props.onClose Closes the dialog.
  */
 function ShowModal ({ show, onClose }) {
-  const { api, downloads, toast, t } = useStore()
+  const { api, downloads, history, toast, t } = useStore()
+  const hmap = historyMap(history)
   const { navigate } = useRouter()
   const [run, busy] = useAction()
   const [removing, setRemoving] = useState(null)
@@ -182,17 +271,20 @@ function ShowModal ({ show, onClose }) {
               const live = downloads[r.item.infoHash]
               const want = { season: r.season, episode: r.episode }
               const pack = seasonItem(r.season)
+              const ws = r.episode ? watchState(hmap, r.item.infoHash, want) : null
               // Right click on an episode
               const menu = (e) => {
                 e.preventDefault()
                 openMenu(e, [
                   { title: `${show.meta.title} ${r.episode ? epLabel(r.season, r.episode) : r.item.label}` },
-                  { label: t('common.watch'), icon: IconPlay, disabled: !r.ready, onSelect: () => play(r.item.infoHash, want) },
+                  { label: ws?.resume ? t('watch.resumeAt', { time: fmtTime(ws.resume) }) : t('common.watch'), icon: IconPlay, disabled: !r.ready, onSelect: () => play(r.item.infoHash, want) },
+                  ws?.resume > 0 && { label: t('watch.fromStart'), disabled: !r.ready, onSelect: () => run(async () => { await api.library.play(r.item.infoHash, want, { fromStart: true }); onClose() }) },
+                  r.episode > 0 && { label: ws?.watched ? t('watch.markUnwatched') : t('watch.markWatched'), icon: IconCheck, onSelect: () => api.history.mark(r.item.infoHash, want, !ws?.watched) },
                   { label: t('show.episodeParty'), icon: IconUsers, disabled: !r.ready, onSelect: () => party(r.item.infoHash, want) },
                   pack && r.season > 0 && { label: t('show.seasonParty'), icon: IconUsers, onSelect: () => party(pack.infoHash, { season: r.season, episode: null }) },
                   { label: t('library.showInFolder'), icon: IconFolder, onSelect: () => api.library.reveal(r.item.infoHash, r.episode ? want : null) },
                   '-',
-                  { label: t('menu.copyName'), onSelect: () => copyText(r.ep?.filePath?.split(/[\\/]/).pop() ?? r.item.label) },
+                  { label: t('menu.copyName'), onSelect: () => copyText(r.ep?.fileName ?? r.item.label) },
                   '-',
                   { label: r.item.episodes.length > 1 ? t('show.deletePack', { count: r.item.episodes.length }) : t('common.delete'), icon: IconTrash, danger: true, onSelect: () => setRemoving(r.item) }
                 ])
@@ -200,6 +292,7 @@ function ShowModal ({ show, onClose }) {
               return (
                 <div key={r.key} className="ep-row" onContextMenu={menu}>
                   <b className="ep-code">{r.episode ? epLabel(r.season, r.episode) : r.item.label}</b>
+                  <span className="ep-mark" title={ws?.watched ? t('watch.watched') : undefined}>{ws?.watched && <IconCheck width={14} height={14} />}</span>
                   <span className="grow">
                     {r.ready
                       ? <span className="muted small">{fmtBytes(r.ep?.fileSize)}</span>
@@ -207,7 +300,7 @@ function ShowModal ({ show, onClose }) {
                         : r.item.status === 'done' && r.ep?.complete !== false ? <span className="small" style={{ color: 'var(--alarm)' }}>{t('status.missing')}</span>
                           : <Progress value={live?.progress ?? 0} />}
                   </span>
-                  <button className="btn btn-primary btn-sm" disabled={!r.ready || busy} onClick={() => play(r.item.infoHash, want)}><IconPlay />{t('common.watch')}</button>
+                  <button className="btn btn-primary btn-sm" disabled={!r.ready || busy} onClick={() => play(r.item.infoHash, want)}><IconPlay />{ws?.resume ? fmtTime(ws.resume) : t('common.watch')}</button>
                   <button className="btn btn-sm" disabled={!r.ready || busy} title={t('show.episodeParty')} onClick={() => party(r.item.infoHash, want)}><IconUsers /></button>
                   <button className="btn btn-ghost btn-sm" title={t('common.folder')} onClick={() => api.library.reveal(r.item.infoHash, r.episode ? want : null)}><IconFolder /></button>
                   <button className="btn btn-danger btn-sm" title={r.item.episodes.length > 1 ? t('show.deletePack', { count: r.item.episodes.length }) : t('common.delete')} onClick={() => setRemoving(r.item)}><IconTrash /></button>
@@ -253,7 +346,7 @@ function ItemModal ({ item, onClose }) {
       </div>
       {item.release?.name && <div className="small faint mono" style={{ wordBreak: 'break-all' }}>{item.release.name}</div>}
       <div className="row wrap">
-        <button className="btn btn-primary" disabled={!ready || busy} onClick={() => run(async () => { await api.library.play(item.infoHash); onClose() })}><IconPlay />{t('common.watch')}</button>
+        <ResumeButtons ih={item.infoHash} disabled={!ready || busy} onPlay={(fromStart) => run(async () => { await api.library.play(item.infoHash, null, { fromStart }); onClose() })} />
         <button className="btn" disabled={!ready || busy} onClick={() => run(async () => { await api.party.create({ from: { type: 'library', infoHash: item.infoHash } }); navigate('party') })}><IconUsers />{t('common.watchParty')}</button>
         <button className="btn btn-ghost" onClick={() => api.library.reveal(item.infoHash)}><IconFolder />{t('common.folder')}</button>
         {item.meta.tmdbId && <button className="btn btn-ghost" onClick={() => { onClose(); navigate('movie', { id: item.meta.tmdbId, from: 'library' }) }}><IconFilm />{t('library.details')}</button>}
@@ -270,9 +363,11 @@ function ItemModal ({ item, onClose }) {
  * @param {{ open?: string }} props Info hash of a movie to open right away.
  */
 export default function Library ({ open }) {
-  const { api, library, downloads, toast, t } = useStore()
+  const { api, library, downloads, history, toast, t } = useStore()
   const { navigate } = useRouter()
   const mediaMenu = useMediaMenu()
+  const hmap = historyMap(history)
+  const [cleaning, setCleaning] = useState(false)
   const [filter, setFilter] = useState('all')
   const [openId, setOpenId] = useState(open ?? null)
   const [disk, setDisk] = useState(null)
@@ -287,9 +382,12 @@ export default function Library ({ open }) {
   const movieMenu = (it) => {
     const ready = it.status === 'done' && it.available
     const live = downloads[it.infoHash]
+    const ws = watchState(hmap, it.infoHash)
     return mediaMenu(it.meta, {
       extra: [
-        { label: t('common.watch'), icon: IconPlay, disabled: !ready, onSelect: () => act(() => api.library.play(it.infoHash)) },
+        { label: ws.resume ? t('watch.resumeAt', { time: fmtTime(ws.resume) }) : t('common.watch'), icon: IconPlay, disabled: !ready, onSelect: () => act(() => api.library.play(it.infoHash)) },
+        ws.resume > 0 && { label: t('watch.fromStart'), disabled: !ready, onSelect: () => act(() => api.library.play(it.infoHash, null, { fromStart: true })) },
+        { label: ws.watched ? t('watch.markUnwatched') : t('watch.markWatched'), icon: IconCheck, onSelect: () => api.history.mark(it.infoHash, null, !ws.watched) },
         { label: t('common.watchParty'), icon: IconUsers, disabled: !ready, onSelect: () => party(it.infoHash) },
         { label: t('library.showInFolder'), icon: IconFolder, onSelect: () => api.library.reveal(it.infoHash) },
         it.meta.tmdbId && { label: t('library.details'), icon: IconFilm, onSelect: () => navigate('movie', { id: it.meta.tmdbId, from: 'library' }) },
@@ -358,6 +456,13 @@ export default function Library ({ open }) {
   const openTv = items.find((it) => it.infoHash === openId && it.meta.mediaType === 'tv')
   const currentShow = shows.get(openId) ?? (openTv ? shows.get('show:' + (openTv.meta.tmdbId ?? openTv.meta.title)) : null)
   const readyCount = library.filter((i) => i.status === 'done').length
+  // Size of what was watched to the end, offered for deletion
+  const allSized = library.map((it) => ({ ...it, diskSize: sizes[it.infoHash] ?? 0 }))
+  const watchedSize = allSized.reduce((n, it) => {
+    if (it.status !== 'done') return n
+    if (it.meta.mediaType !== 'tv') return n + (watchState(hmap, it.infoHash).watched ? it.diskSize : 0)
+    return n + it.episodes.filter((e) => e.episode && e.available && watchState(hmap, it.infoHash, e).watched).reduce((a, e) => a + (e.fileSize ?? 0), 0)
+  }, 0)
 
   return (
     <div className="page">
@@ -372,7 +477,7 @@ export default function Library ({ open }) {
         </div>
       </div>
 
-      {library.length > 0 && <StorageCard disk={disk} />}
+      {library.length > 0 && <StorageCard disk={disk} watchedSize={watchedSize} onCleanup={() => setCleaning(true)} />}
 
       {items.length
         ? (
@@ -398,6 +503,7 @@ export default function Library ({ open }) {
               const it = entry.item
               const live = downloads[it.infoHash]
               const pending = it.status !== 'done'
+              const ws = watchState(hmap, it.infoHash)
               return (
                 <Poster
                   key={it.infoHash}
@@ -408,9 +514,10 @@ export default function Library ({ open }) {
                     it.status === 'error' ? <span className="pill err">{t('status.error')}</span>
                       : it.status === 'paused' ? <span className="pill warn">{t('status.paused')}</span>
                         : it.status === 'done' && !it.available ? <span className="pill err">{t('status.missing')}</span>
-                          : null
+                          : ws.watched ? <span className="pill ok" title={t('watch.watched')}><IconCheck width={11} height={11} /></span>
+                            : null
                   }
-                  footer={pending && it.status !== 'error' ? <Progress value={live?.progress ?? 0} /> : null}
+                  footer={pending && it.status !== 'error' ? <Progress value={live?.progress ?? 0} /> : !pending && !ws.watched && ws.ratio > 0 ? <Progress value={ws.ratio} /> : null}
                   sub={pending
                     ? (live ? fmtPercent(live.progress) : t('status.waiting'))
                     : [it.meta.year, it.diskSize ? fmtBytes(it.diskSize) : null].filter(Boolean).join(' · ')}
@@ -431,6 +538,7 @@ export default function Library ({ open }) {
 
       {current && <ItemModal item={current} onClose={() => setOpenId(null)} />}
       {currentShow && <ShowModal show={currentShow} onClose={() => setOpenId(null)} />}
+      {cleaning && <CleanupModal items={allSized} hmap={hmap} onClose={() => setCleaning(false)} />}
       {removing && <DeleteModal item={removing} onClose={() => setRemoving(null)} onDone={() => setRemoving(null)} />}
     </div>
   )

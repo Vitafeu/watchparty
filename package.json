@@ -26,6 +26,14 @@
       "package.json"
     ],
     "npmRebuild": false,
+    "protocols": [
+      {
+        "name": "WatchParty invitation",
+        "schemes": [
+          "watchparty"
+        ]
+      }
+    ],
     "extraResources": [
       {
         "from": "vendor/licenses",

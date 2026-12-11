@@ -206,6 +206,20 @@ export class Tmdb {
   }
 
   /**
+   * Last episode aired of a series (for "new episodes" of the series in My list).
+   *
+   * @param {number} id TMDB id of the series.
+   * @returns {Promise<{ season: number, episode: number, name: string, airDate: string|null }|null>} Episode, or null.
+   */
+  async lastEpisode (id) {
+    if (!Number.isInteger(id) || id <= 0) return null
+    const m = await this.#get(`/tv/${id}`)
+    const e = m.last_episode_to_air
+    if (!e || !Number.isInteger(e.season_number) || !Number.isInteger(e.episode_number)) return null
+    return { season: e.season_number, episode: e.episode_number, name: String(e.name ?? '').slice(0, 200), airDate: typeof e.air_date === 'string' ? e.air_date.slice(0, 10) : null }
+  }
+
+  /**
    * Episodes of one season.
    *
    * @param {number} id TMDB id of the series.

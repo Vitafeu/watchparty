@@ -8,9 +8,9 @@ import { useRouter } from '../lib/router.jsx'
 import { img, fmtRuntime, fmtPercent, RES_LABEL } from '../lib/format.js'
 import ReleaseList from '../components/ReleaseList.jsx'
 import { PosterRow } from '../components/Poster.jsx'
-import { FavoriteButton } from '../lib/menus.jsx'
+import { FavoriteButton, ResumeButtons } from '../lib/menus.jsx'
 import { Empty, Loading, Progress } from '../components/ui.jsx'
-import { IconBack, IconPlay, IconUsers, IconSearch, IconRefresh } from '../components/Icons.jsx'
+import { IconBack, IconUsers, IconSearch, IconRefresh } from '../components/Icons.jsx'
 
 /**
  * Movie page.
@@ -102,7 +102,7 @@ export default function Movie ({ id }) {
                 {owned.status === 'done' && owned.available
                   ? (
                     <>
-                      <button className="btn btn-primary btn-lg" onClick={() => run(() => api.library.play(owned.infoHash))}><IconPlay />{t('common.watch')}</button>
+                      <ResumeButtons large ih={owned.infoHash} onPlay={(fromStart) => run(() => api.library.play(owned.infoHash, null, { fromStart }))} />
                       <button className="btn btn-ghost btn-lg" onClick={() => run(async () => { await api.party.create({ from: { type: 'library', infoHash: owned.infoHash } }); navigate('party') })}>
                         <IconUsers />{t('common.watchParty')}
                       </button>

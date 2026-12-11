@@ -336,6 +336,7 @@ export class Library extends EventEmitter {
           season: e.season,
           episode: e.episode,
           fileSize: e.fileSize,
+          fileName: e.filePath ? path.basename(e.filePath) : null,
           // An episode of a pack can be watched as soon as its own file is complete
           available: e.complete !== false && (it.status === 'done' || e.complete === true) && !!this.videoPath(it.infoHash, e)
         })),
@@ -423,6 +424,68 @@ export class Library extends EventEmitter {
     }
     // Deepest first; rmdir fails (ignored) if the folder is not empty
     for (const d of [...dirs].sort((a, b) => b.length - a.length)) await fsp.rmdir(d).catch(() => {})
+  }
+
+  /**
+   * Deletes the files of some episodes of a series download (cleanup of watched episodes).
+   * The download stays in the library with its other episodes; if none is left, it is
+   * removed. Only files listed as episodes of this download are touched.
+   *
+   * @param {string} infoHash Info hash.
+   * @param {Array<{ season: number, episode: number }>} eps Episodes to delete.
+   * @returns {Promise<number>} Number of files deleted.
+   */
+  async removeEpisodes (infoHash, eps) {
+    const item = this.items.get(infoHash)
+    if (!item) return 0
+    const wanted = new Set(eps.map((e) => `${e.season}:${e.episode}`))
+    const gone = (item.episodes ?? []).filter((e) => wanted.has(`${e.season}:${e.episode}`))
+    if (!gone.length) return 0
+    if (gone.length === item.episodes.length) {
+      await this.remove(infoHash, true)
+      return gone.length
+    }
+    const root = item.rootName ? path.resolve(item.dir, item.rootName) : null
+    let n = 0
+    for (const e of gone) {
+      const p = path.resolve(item.dir, e.filePath)
+      if (!root || !inside(root, p)) continue
+      await fsp.rm(p, { force: true }).then(() => n++).catch((err) => console.log('[library] delete', err.message))
+      await fsp.rmdir(path.dirname(p)).catch(() => {}) // a season folder left empty
+    }
+    const keep = item.episodes.filter((e) => !gone.includes(e))
+    await this.upsert(infoHash, { episodes: keep })
+    return n
+  }
+
+  /**
+   * The episode that follows another one, among the episodes of the same series that are
+   * on disk (in this download or another one of the same series).
+   *
+   * @param {string} infoHash Download of the current episode.
+   * @param {{ season: number, episode: number }} ep Current episode.
+   * @returns {{ infoHash: string, season: number, episode: number }|null} Next episode, if one is here.
+   */
+  nextEpisode (infoHash, ep) {
+    const cur = this.items.get(infoHash)
+    if (!cur || !ep?.episode) return null
+    const sameShow = (it) => it.infoHash === infoHash || (cur.meta?.tmdbId != null && it.meta?.tmdbId === cur.meta.tmdbId && it.meta?.mediaType === 'tv')
+    let best = null
+    for (const it of this.items.values()) {
+      if (!sameShow(it)) continue
+      for (const e of it.episodes ?? []) {
+        if (!e.episode || e.season === null || e.complete === false) continue
+        const after = e.season > ep.season || (e.season === ep.season && e.episode > ep.episode)
+        if (!after || !this.videoPath(it.infoHash, e)) continue
+        if (!best || e.season < best.season || (e.season === best.season && e.episode < best.episode)) {
+          best = { infoHash: it.infoHash, season: e.season, episode: e.episode }
+        }
+      }
+    }
+    // Only the very next one (no jump over a missing episode)
+    if (!best) return null
+    const next = best.season === ep.season ? best.episode === ep.episode + 1 : best.episode === 1
+    return next ? best : null
   }
 
   /**

@@ -5,10 +5,26 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
-import { img } from '../lib/format.js'
+import { img, epLabel, fmtTime } from '../lib/format.js'
 import { Poster, PosterRow } from '../components/Poster.jsx'
-import { Empty, Loading } from '../components/ui.jsx'
-import { IconPlay, IconSearch, IconSettings, IconGlobe } from '../components/Icons.jsx'
+import { Empty, Loading, Progress } from '../components/ui.jsx'
+import { IconPlay, IconSearch, IconSettings, IconGlobe, IconCheck, IconFilm, IconX } from '../components/Icons.jsx'
+import { continueWatching } from '../lib/watch.js'
+import { useMediaMenu } from '../lib/menus.jsx'
+
+/**
+ * A horizontal row of custom posters (same look as {@link PosterRow}).
+ *
+ * @param {{ title: string, children: import('react').ReactNode }} props
+ */
+function Row ({ title, children }) {
+  return (
+    <section className="section">
+      <h2 className="section-title">{title}</h2>
+      <div className="rowx"><div className="rowx-track">{children}</div></div>
+    </section>
+  )
+}
 
 // The house lights dim on the featured movie only once per session
 let introPlayed = false
@@ -17,8 +33,15 @@ let introPlayed = false
 export default function Home () {
   const [intro] = useState(() => !introPlayed)
   useEffect(() => { introPlayed = true }, [])
-  const { api, settings, library, t } = useStore()
+  const { api, settings, library, history, updates, toast, t } = useStore()
   const { navigate } = useRouter()
+  const mediaMenu = useMediaMenu()
+  const resume = continueWatching(history, library)
+  const play = (ih, ep, opts) => api.library.play(ih, ep, opts).catch((e) => toast('error', e.message))
+  const openNew = (u) => {
+    api.updates.dismiss(u.id).catch(() => {})
+    navigate('show', { id: u.id, from: 'home', season: u.season, episode: u.episode })
+  }
   const [rows, setRows] = useState(null)
   const [error, setError] = useState(null)
   const hasTmdb = settings.tmdb.hasKey
@@ -66,6 +89,47 @@ export default function Home () {
             </div>
           </div>
         </div>
+      )}
+
+      {resume.length > 0 && (
+        <Row title={t('home.continue')}>
+          {resume.map((r) => (
+            <Poster
+              key={r.key}
+              movie={{ ...r.item.meta, id: r.item.infoHash, rating: null }}
+              onClick={() => play(r.item.infoHash, r.ep)}
+              badge={<span className="pill accent"><IconPlay width={11} height={11} />{r.resume ? fmtTime(r.resume) : t('home.nextEpisode')}</span>}
+              footer={r.ratio > 0 ? <Progress value={r.ratio} /> : null}
+              sub={r.ep ? epLabel(r.ep.season, r.ep.episode) : r.item.meta.year}
+              menu={() => mediaMenu(r.item.meta, {
+                extra: [
+                  { label: r.resume ? t('watch.resumeAt', { time: fmtTime(r.resume) }) : t('common.watch'), icon: IconPlay, onSelect: () => play(r.item.infoHash, r.ep) },
+                  r.resume > 0 && { label: t('watch.fromStart'), onSelect: () => play(r.item.infoHash, r.ep, { fromStart: true }) },
+                  { label: t('watch.markWatched'), icon: IconCheck, onSelect: () => api.history.mark(r.item.infoHash, r.ep, true) },
+                  r.item.meta.tmdbId && { label: t('library.details'), icon: IconFilm, onSelect: () => navigate(r.ep ? 'show' : 'movie', { id: r.item.meta.tmdbId, from: 'home' }) }
+                ]
+              })}
+            />
+          ))}
+        </Row>
+      )}
+
+      {updates.length > 0 && (
+        <Row title={t('home.newEpisodes')}>
+          {updates.map((u) => (
+            <Poster
+              key={u.id}
+              movie={{ id: u.id, title: u.title, posterPath: u.posterPath, mediaType: 'tv' }}
+              onClick={() => openNew(u)}
+              badge={<span className="pill ok">{t('home.newBadge')}</span>}
+              sub={epLabel(u.season, u.episode) + (u.name ? ' · ' + u.name : '')}
+              menu={() => mediaMenu({ id: u.id, title: u.title, posterPath: u.posterPath, mediaType: 'tv' }, {
+                open: () => openNew(u),
+                extra: [{ label: t('home.dismissNew'), icon: IconX, onSelect: () => api.updates.dismiss(u.id) }]
+              })}
+            />
+          ))}
+        </Row>
       )}
 
       {ready.length > 0 && (

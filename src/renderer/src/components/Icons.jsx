@@ -42,3 +42,5 @@ export const IconVolumeOff = I(<><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><pat
 export const IconVolume = I(<><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4.5 4.5 0 0 1 0 6" /><path d="M18.5 6.5a8 8 0 0 1 0 11" /></>)
 export const IconScissors = I(<><circle cx="6" cy="6.5" r="2.5" /><circle cx="6" cy="17.5" r="2.5" /><path d="M8 8.2 20 18" /><path d="M8 15.8 20 6" /></>)
 export const IconClipboard = I(<><rect x="6" y="4.5" width="12" height="16" rx="2" /><path d="M9.5 4.5V3h5v1.5" /></>)
+export const IconUp = I(<path d="m6 15 6-6 6 6" />)
+export const IconDown = I(<path d="m6 9 6 6 6-6" />)

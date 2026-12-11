@@ -5,9 +5,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
-import { img, fmtBytes, fmtSpeed, fmtPercent, colorFor, epLabel } from '../lib/format.js'
+import { img, fmtBytes, fmtSpeed, fmtPercent, colorFor, epLabel, fmtTime } from '../lib/format.js'
 import { Empty, Modal, Progress, Spinner, Tabs, Toggle } from '../components/ui.jsx'
-import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm, IconMic, IconMicOff, IconHeadphones, IconVolume, IconVolumeOff, IconCheck, IconBack, IconUsers } from '../components/Icons.jsx'
+import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm, IconMic, IconMicOff, IconHeadphones, IconVolume, IconVolumeOff, IconCheck, IconBack, IconUsers, IconPause, IconX, IconUp, IconDown } from '../components/Icons.jsx'
 import { voice, SPEAKING } from '../lib/voice.js'
 import { openMenu } from '../components/ContextMenu.jsx'
 import { copyText } from '../lib/menus.jsx'
@@ -16,10 +16,14 @@ const NET_KIND = { online: 'ok', room: 'warn', offline: '' }
 
 /** Create a room or join one with a code. */
 function Lobby () {
-  const { api, settings, t } = useStore()
+  const { api, settings, invite, setInvite, t } = useStore()
   const { navigate } = useRouter()
-  const [code, setCode] = useState('')
+  const [code, setCode] = useState(invite?.code ?? '')
   const [run, busy] = useAction()
+  // An invitation link fills the code; joining stays a click
+  useEffect(() => {
+    if (invite) setCode(invite.code)
+  }, [invite])
 
   return (
     <div className="page">
@@ -43,7 +47,8 @@ function Lobby () {
           <p className="muted">
             {settings.party.nickname ? t('party.lobby.joinTextAs', { name: settings.party.nickname }) : t('party.lobby.joinText')}
           </p>
-          <form className="row" onSubmit={(e) => { e.preventDefault(); code.trim() && run(() => api.party.join({ code })) }}>
+          {invite && <div className="alert ok invite-alert">{t('party.invited')}</div>}
+          <form className="row" onSubmit={(e) => { e.preventDefault(); code.trim() && run(async () => { await api.party.join({ code }); setInvite(null) }) }}>
             <input className="input mono" placeholder={t('party.lobby.codePlaceholder')} value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false} autoComplete="off" />
             <button className="btn btn-primary" disabled={!code.trim() || busy}>{t('party.lobby.join')}</button>
           </form>
@@ -392,9 +397,11 @@ function PickerShow ({ show, onPick, party }) {
  *
  * @param {{ party: object, onClose: () => void }} props
  */
-function MediaPicker ({ party, onClose }) {
-  const { api, library, t } = useStore()
+function MediaPicker ({ party, onClose, initialMode = 'play' }) {
+  const { api, library, toast, t } = useStore()
   const [run, busy] = useAction()
+  // 'play': the room watches it now; 'queue': it goes to the end of the queue
+  const [mode, setMode] = useState(initialMode)
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('all')
   const [openShow, setOpenShow] = useState(null)
@@ -406,17 +413,26 @@ function MediaPicker ({ party, onClose }) {
 
   const pick = (infoHash, want = null) =>
     run(async () => {
+      if (mode === 'queue') {
+        await api.party.queueAdd({ infoHash, want })
+        toast('ok', t('queue.added'))
+        return
+      }
       await api.party.share({ type: 'library', infoHash, want })
       onClose()
     })
+  const modeTabs = party.meta && (
+    <Tabs value={mode} onChange={setMode} items={[['play', t('picker.modePlay')], ['queue', t('picker.modeQueue')]]} />
+  )
 
   return (
     <Modal onClose={onClose} wide>
       {show
         ? (
           <>
-            <div className="row">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
               <button className="btn btn-ghost btn-sm" onClick={() => setOpenShow(null)}><IconBack />{t('common.back')}</button>
+              {modeTabs}
             </div>
             <div className="film-card" style={{ gridTemplateColumns: '90px 1fr' }}>
               <div className="thumb">{show.meta.posterPath && <img src={img(show.meta.posterPath, 'w185')} alt="" />}</div>
@@ -430,7 +446,10 @@ function MediaPicker ({ party, onClose }) {
           )
         : (
           <>
-            <h3>{t('picker.title')}</h3>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
+              <h3>{t('picker.title')}</h3>
+              {modeTabs}
+            </div>
             <div className="row wrap">
               <input
                 className="input grow"
@@ -479,7 +498,7 @@ function MediaPicker ({ party, onClose }) {
  *
  * @param {{ party: object }} props Party state.
  */
-function FilmChooser ({ party }) {
+function FilmChooser ({ party, queueMode = false }) {
   const { api, t } = useStore()
   const [magnet, setMagnet] = useState('')
   const [picking, setPicking] = useState(false)
@@ -494,7 +513,7 @@ function FilmChooser ({ party }) {
         <button className="btn" disabled={!magnet.trim() || busy}><IconLink />{t('party.chooser.start')}</button>
       </form>
       <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => run(() => api.party.pickTorrent())}>{t('party.chooser.torrentFile')}</button>
-      {picking && <MediaPicker party={party} onClose={() => setPicking(false)} />}
+      {picking && <MediaPicker party={party} initialMode={queueMode ? 'queue' : 'play'} onClose={() => setPicking(false)} />}
     </div>
   )
 }
@@ -543,13 +562,110 @@ function SeasonEpisodes ({ party }) {
   )
 }
 
+const REACTIONS = ['😂', '😮', '😱', '👏', '❤️', '🔥']
+
+/**
+ * The room's queue: what plays after the current media. The host adds, moves, removes and
+ * starts items; the next one downloads in the background for everyone.
+ *
+ * @param {{ party: object }} props Party state.
+ */
+function Queue ({ party }) {
+  const { api, t } = useStore()
+  const [run, busy] = useAction()
+  const [adding, setAdding] = useState(false)
+  const q = party.queue ?? []
+  if (!q.length && !party.isHost) return null
+  return (
+    <section className="card">
+      <div className="card-title">
+        {t('queue.title')}
+        {q.length > 0 && <span className="pill">{q.length}</span>}
+      </div>
+      {q.length === 0 && <p className="muted small">{t('queue.empty')}</p>}
+      {q.length > 0 && (
+        <ol className="queue">
+          {q.map((x, i) => (
+            <li key={x.id} className="queue-item">
+              <div className="queue-thumb">{x.posterPath && <img src={img(x.posterPath, 'w92')} alt="" />}</div>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div className="queue-name">{x.label}</div>
+                {i === 0 && <div className="small faint">{t('queue.nextUp')}</div>}
+              </div>
+              {party.isHost && (
+                <div className="row queue-actions">
+                  <button className="btn btn-sm btn-icon btn-ghost" title={t('queue.playNow')} disabled={busy} onClick={() => run(() => api.party.queuePlay(x.id))}><IconPlay /></button>
+                  <button className="btn btn-sm btn-icon btn-ghost" title={t('queue.up')} disabled={busy || i === 0} onClick={() => run(() => api.party.queueMove(x.id, -1))}><IconUp /></button>
+                  <button className="btn btn-sm btn-icon btn-ghost" title={t('queue.down')} disabled={busy || i === q.length - 1} onClick={() => run(() => api.party.queueMove(x.id, 1))}><IconDown /></button>
+                  <button className="btn btn-sm btn-icon btn-ghost" title={t('queue.remove')} disabled={busy} onClick={() => run(() => api.party.queueRemove(x.id))}><IconX /></button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {party.isHost && (
+        <button className="btn btn-sm" style={{ marginTop: 10 }} onClick={() => setAdding(true)}><IconPlus />{t('queue.add')}</button>
+      )}
+      {adding && <MediaPicker party={party} initialMode="queue" onClose={() => setAdding(false)} />}
+    </section>
+  )
+}
+
+/**
+ * Countdown to the next episode or the next item of the queue, with a button to stop it.
+ *
+ * @param {{ next: { label: string, until: number } }} props Countdown from the main process.
+ */
+function NextUp ({ next }) {
+  const { api, t } = useStore()
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 250)
+    return () => clearInterval(timer)
+  }, [])
+  const left = Math.max(0, Math.ceil((next.until - Date.now()) / 1000))
+  return (
+    <div className="next-up" role="status">
+      <div className="next-ring" style={{ '--p': left / 10 }}><b>{left}</b></div>
+      <div className="grow">
+        <div className="small muted">{t('party.nextUp')}</div>
+        <b>{next.label}</b>
+      </div>
+      <button className="btn btn-sm" onClick={() => api.party.cancelNext()}>{t('common.cancel')}</button>
+    </div>
+  )
+}
+
+/**
+ * Reactions floating up over the screening card, as they arrive.
+ */
+function FloatingReactions () {
+  const { api } = useStore()
+  const [items, setItems] = useState([])
+  useEffect(() => api.on('reaction', ({ from, emoji }) => {
+    const id = Math.random()
+    setItems((x) => [...x.slice(-12), { id, from, emoji, left: 10 + Math.random() * 80 }])
+    setTimeout(() => setItems((x) => x.filter((r) => r.id !== id)), 2600)
+  }), [api])
+  return (
+    <div className="floaters" aria-hidden="true">
+      {items.map((r) => (
+        <span key={r.id} className="floater" style={{ left: r.left + '%' }}>
+          {r.emoji}<small>{r.from}</small>
+        </span>
+      ))}
+    </div>
+  )
+}
+
 /**
  * The room: code, movie, members, options, viewing and chat.
  *
  * @param {{ party: object }} props Party state.
  */
 function Room ({ party }) {
-  const { api, t } = useStore()
+  const { api, toast, t } = useStore()
   const [run, busy] = useAction()
   const [msg, setMsg] = useState('')
   const [copied, setCopied] = useState(false)
@@ -588,6 +704,9 @@ function Room ({ party }) {
             <span className="label">{copied ? t('party.copied') : t('party.code')}</span>
             <b>{party.code}</b>
             <IconCopy width={14} height={14} />
+          </button>
+          <button className="btn btn-ghost btn-sm" title={t('party.inviteHint')} onClick={() => copyText(`watchparty://join/${party.code}`).then(() => toast('ok', t('party.inviteCopied')))}>
+            <IconLink />{t('party.invite')}
           </button>
           <span className={'pill' + (party.status === 'ready' ? ' ok' : '')}>
             {party.status === 'ready' ? <span className="dot" /> : <Spinner />}
@@ -657,6 +776,8 @@ function Room ({ party }) {
             <Members party={party} />
           </section>
 
+          {party.meta && <Queue party={party} />}
+
           <section className="card">
             <div className="card-title">
               {t('party.options')}
@@ -691,9 +812,31 @@ function Room ({ party }) {
 
           <section className="card">
             <div className="card-title">{t('party.screening')}</div>
-            <button className="btn btn-primary btn-lg btn-block" disabled={!s.canWatch || party.watching || busy} onClick={() => run(() => api.party.watch())}>
-              <IconPlay />{party.watching ? t('party.playerOpen') : party.want ? t('party.watchEpisode') : t('party.watchFilm')}
-            </button>
+            <FloatingReactions />
+            {party.next && <NextUp next={party.next} />}
+            {party.isHost && party.resumeAt > 0 && !party.watching
+              ? (
+                <div className="row">
+                  <button className="btn btn-primary btn-lg grow" disabled={!s.canWatch || busy} onClick={() => run(() => api.party.watch({ resume: true }))}>
+                    <IconPlay />{t('watch.resumeAt', { time: fmtTime(party.resumeAt) })}
+                  </button>
+                  <button className="btn btn-ghost btn-lg" disabled={!s.canWatch || busy} onClick={() => run(() => api.party.watch({ resume: false }))}>{t('watch.fromStart')}</button>
+                </div>
+                )
+              : (
+                <button className="btn btn-primary btn-lg btn-block" disabled={!s.canWatch || party.watching || busy} onClick={() => run(() => api.party.watch())}>
+                  <IconPlay />{party.watching ? t('party.playerOpen') : party.want ? t('party.watchEpisode') : t('party.watchFilm')}
+                </button>
+                )}
+            {s.hasTorrent && (
+              <div className="row wrap react-bar">
+                <button className="btn btn-sm" onClick={() => api.party.hold()} title={t('party.holdHint')}><IconPause />{t('party.hold')}</button>
+                <span className="grow" />
+                {REACTIONS.map((e, i) => (
+                  <button key={e} className="react-btn" onClick={() => api.party.react(i)} title={`Ctrl+${i + 1}`}>{e}</button>
+                ))}
+              </div>
+            )}
             <p className="muted small" style={{ marginTop: 10 }}>
               {!s.hasTorrent ? t('party.noFilm')
                 : !s.allDone ? t('party.waitingFor', { names: waiting.slice(0, 3).join(', ') + (waiting.length > 3 ? '…' : '') })
@@ -701,6 +844,9 @@ function Room ({ party }) {
             </p>
             <p className="small faint" style={{ marginTop: 8 }}>
               {t('party.tracksHint.before')} <span className="tag">J</span> {t('party.tracksHint.subs')} <span className="tag">#</span> {t('party.tracksHint.audio')}
+            </p>
+            <p className="small faint" style={{ marginTop: 4 }}>
+              <span className="tag">H</span> {t('party.keys.hold')} · <span className="tag">Ctrl+1…6</span> {t('party.keys.react')} · <span className="tag">N</span> {t('party.keys.next')}
             </p>
           </section>
 

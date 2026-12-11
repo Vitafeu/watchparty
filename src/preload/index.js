@@ -21,7 +21,7 @@ async function call (channel, ...args) {
 }
 
 // Events the interface may subscribe to
-const EVENTS = new Set(['settings', 'library', 'downloads', 'party', 'player', 'toast', 'voice'])
+const EVENTS = new Set(['settings', 'library', 'downloads', 'party', 'player', 'toast', 'voice', 'history', 'reaction', 'updates', 'invite'])
 
 contextBridge.exposeInMainWorld('api', {
   /** App version, screen, external links (known sites only). */
@@ -77,9 +77,10 @@ contextBridge.exposeInMainWorld('api', {
   /** Downloaded movies. */
   library: {
     list: () => call('library:list'),
-    play: (ih, episode) => call('library:play', ih, episode),
+    play: (ih, episode, opts) => call('library:play', ih, episode, opts),
     reveal: (ih, episode) => call('library:reveal', ih, episode),
     verify: (ih) => call('library:verify', ih),
+    cleanup: (list) => call('library:cleanup', list),
     remove: (ih, deleteFiles) => call('library:remove', ih, deleteFiles),
     openFolder: () => call('library:openFolder'),
     disk: () => call('library:disk')
@@ -87,6 +88,8 @@ contextBridge.exposeInMainWorld('api', {
   /** Watch Together. */
   party: {
     state: () => call('party:state'),
+    /** Room code of an invitation link that opened the app (once). */
+    takeInvite: () => call('party:invite'),
     create: (opts) => call('party:create', opts),
     join: (opts) => call('party:join', opts),
     leave: () => call('party:leave'),
@@ -95,7 +98,25 @@ contextBridge.exposeInMainWorld('api', {
     pickTorrent: () => call('party:pickTorrent'),
     setOptions: (o) => call('party:options', o),
     chat: (text) => call('party:chat', text),
-    watch: () => call('party:watch')
+    watch: (opts) => call('party:watch', opts),
+    react: (i) => call('party:react', i),
+    hold: () => call('party:hold'),
+    cancelNext: () => call('party:nextCancel'),
+    queueAdd: (from) => call('party:queueAdd', from),
+    queueRemove: (id) => call('party:queueRemove', id),
+    queueMove: (id, dir) => call('party:queueMove', id, dir),
+    queuePlay: (id) => call('party:queuePlay', id)
+  },
+  /** New episodes of the series in My list. */
+  updates: {
+    list: () => call('updates:list'),
+    dismiss: (id) => call('updates:dismiss', id),
+    check: () => call('updates:check')
+  },
+  /** Where each movie or episode was left, and what was watched. */
+  history: {
+    list: () => call('history:list'),
+    mark: (ih, episode, watched) => call('history:mark', ih, episode, watched)
   },
   /** Voice chat of the room. */
   voice: {

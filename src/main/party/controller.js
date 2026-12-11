@@ -20,6 +20,10 @@ import { t } from '../i18n.js'
 const PHASES = new Set(['idle', 'metadata', 'downloading', 'done'])
 const HASH_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/i
 const MAX_CHAT = 200 // chat lines kept
+const MAX_QUEUE = 30 // items in the room's queue
+const NEXT_DELAY = 10 // s of countdown before the next episode or the next item of the queue
+/** Reactions that can be sent over the video (index = message value). */
+export const REACTIONS = ['😂', '😮', '😱', '👏', '❤️', '🔥']
 
 /** @returns {{ guestControl: boolean, autoLaunch: boolean, autoClose: boolean }} Room options of a new room. */
 const defaultOptions = () => ({ guestControl: true, autoLaunch: true, autoClose: true })
@@ -74,6 +78,12 @@ const idleState = () => ({ ih: null, phase: 'idle', progress: 0, full: false, ep
  * @returns {string} "ip:port", with IPv6 in brackets.
  */
 const formatAddr = (ip, port) => (ip.includes(':') ? `[${ip}]:${port}` : `${ip}:${port}`)
+/**
+ * @param {number} season Season.
+ * @param {number} episode Episode.
+ * @returns {string} `S01E02`.
+ */
+const epCode = (season, episode) => 'S' + String(season).padStart(2, '0') + 'E' + String(episode).padStart(2, '0')
 
 /**
  * Watch Together logic, shared by the host and the guests.
@@ -81,13 +91,16 @@ const formatAddr = (ip, port) => (ip.includes(':') ? `[${ip}]:${port}` : `${ip}:
  * @fires PartyController#state With {@link PartyController#snapshot} whenever it changes.
  * @fires PartyController#voice-in `(memberId, packet)` for every voice packet to play.
  * @fires PartyController#voice-leave With the id of a member who left the room.
+ * @fires PartyController#reaction `{ from, emoji }` for every reaction (ours included).
  */
 export class PartyController extends EventEmitter {
   /**
-   * @param {{ settings: object, library: object, downloads: object, sources: object, player: object }} deps Services.
+   * @param {{ settings: object, library: object, downloads: object, sources: object, player: object, history: object, overlay: object }} deps Services.
    */
-  constructor ({ settings, library, downloads, sources, player }) {
+  constructor ({ settings, library, downloads, sources, player, history, overlay }) {
     super()
+    this.history = history
+    this.overlay = overlay
     this.settings = settings
     this.library = library
     this.downloads = downloads
@@ -125,8 +138,23 @@ export class PartyController extends EventEmitter {
       const was = this.myWatching
       this.pendingLoad = false
       this.#setWatching(false)
+      this.#cancelNext(false)
       // Auto-close: when the host closes its player, everyone's closes
       if (was && !this.switching && this.room?.host && this.options.autoClose) this.room.broadcast({ t: 'close' })
+    })
+    // End of the movie or episode: the host counts down to what comes next
+    this.player.on('ended', (ended) => {
+      if (!this.room?.host || !this.myWatching) return
+      if (!ended) return this.#cancelNext(true)
+      const target = this.#nextTarget()
+      if (target) this.#startNext(target)
+    })
+    // Shortcuts pressed in the mpv window
+    this.player.on('key', (name) => {
+      if (!this.room || !this.myWatching) return
+      if (name === 'hold') this.hold()
+      else if (name === 'next-cancel') this.cancelNext()
+      else if (name.startsWith('react-')) this.react(Number(name.slice(6)))
     })
   }
 
@@ -144,6 +172,11 @@ export class PartyController extends EventEmitter {
     this.myWatching = false
     this.resumeAfter = false // reopen the player once the new episode is everywhere
     this.pendingLoad = false // load the next episode in the open player once it is here
+    clearInterval(this.nextTimer)
+    this.next = null // countdown to the next episode or queue item: { label, until, target }
+    this.queue = [] // host: { id, infoHash, want, meta, label }; guests: what the host shows
+    this.prefetched = null // info hash of the queue item announced for download in the background
+    this.playAfterLoad = false // start playing once the next episode is loaded (after the countdown)
     this.switching = false // the player is closed by a change of media, not by the user
     this.summary = { allDone: false, allFull: false, done: 0, total: 1, hasTorrent: false }
     this.lastProgSent = { at: 0, phase: null, ih: null }
@@ -186,6 +219,10 @@ export class PartyController extends EventEmitter {
       torrent: this.lastTorrent,
       meta: this.currentSource?.meta ?? null,
       want: this.currentSource?.want ?? null,
+      // Position where we stopped last time (0 = from the beginning)
+      resumeAt: this.myState.ih ? this.history.resumeAt(this.myState.ih, this.#currentEp()) : 0,
+      next: this.next ? { label: this.next.label, until: this.next.until } : null,
+      queue: this.queue.map(({ id, meta, label, want }) => ({ id, label, want, title: meta?.title ?? '', posterPath: meta?.posterPath ?? null })),
       // Season party: episode being watched and episodes of the season
       episode: this.torrents.info?.episode ?? this.currentSource?.ep ?? null,
       season: this.currentSource?.want && !this.currentSource.want.episode ? this.torrents.episodeList() : null,
@@ -359,8 +396,7 @@ export class PartyController extends EventEmitter {
     if (this.pendingLoad && this.readyPath) {
       this.pendingLoad = false
       if (this.player.isOpen) {
-        this.sync?.reset()
-        this.player.open(this.readyPath, { title: this.#title() }).catch((e) => this.#error(e))
+        this.#loadInPlayer()
       } else {
         this.#setWatching(false)
       }
@@ -432,12 +468,21 @@ export class PartyController extends EventEmitter {
       this.lastPeers = list
       this.#evaluate()
     })
-    room.on('chat', (m) => this.#say(m.from, m.text))
+    room.on('chat', (m) => {
+      this.#say(m.from, m.text)
+      if (this.myWatching) this.overlay.chatLine(m.from, m.text)
+    })
     room.on('status', (s) => {
       this.status = s
       this.#push()
     })
     room.on('leave', (id) => {
+      // Someone who was watching lost the connection: everyone waits for them
+      const who = this.lastPeers.find((p) => p.id === id)?.name
+      if (this.peerWatching.get(id) && who) {
+        this.#notice(t('party.lostMember', { name: who }))
+        if (this.room?.host) this.#pauseForAll()
+      }
       this.torrents.removePeer(id)
       this.peerStates.delete(id)
       this.peerWatching.delete(id)
@@ -448,7 +493,11 @@ export class PartyController extends EventEmitter {
     room.on('voice', (peer, buf) => {
       if (this.myVoice.on && this.peerVoice.get(peer.id)?.on) this.emit('voice-in', peer.id, buf)
     })
-    this.sync.on('remote', ({ name: who, kind, pos }) => this.#say('•', t('party.remote.' + kind, { name: who, time: fmtTime(pos) })))
+    this.sync.on('remote', ({ name: who, kind, pos }) => {
+      const text = t('party.remote.' + kind, { name: who, time: fmtTime(pos) })
+      this.#say('•', text)
+      if (this.myWatching) this.overlay.notice((kind === 'pause' ? '⏸ ' : kind === 'play' ? '▶ ' : '⏩ ') + text)
+    })
     room.on('msg', (peer, m) => this.#onMessage(peer, m))
 
     await room.join(code, name, host, keyPair)
@@ -483,6 +532,9 @@ export class PartyController extends EventEmitter {
         if (room.host) {
           room.sendTo(peer.id, { t: 'options', options: this.options })
           if (this.currentSource) room.sendTo(peer.id, this.currentSource)
+          if (this.queue.length) room.sendTo(peer.id, this.#queueMsg())
+          const pre = this.#prefetchMsg()
+          if (pre) room.sendTo(peer.id, pre)
         }
         break
       case 'voice':
@@ -502,6 +554,29 @@ export class PartyController extends EventEmitter {
         break
       case 'launch':
         if (peer.host && this.readyPath && this.summary.allDone && !this.myWatching) this.watch().catch(() => {})
+        break
+      case 'react':
+        if (Number.isInteger(m.i) && REACTIONS[m.i]) this.#showReaction(peer.name, REACTIONS[m.i])
+        break
+      case 'hold':
+        this.#notice(t('party.holdBy', { name: peer.name }))
+        if (room.host) this.#pauseForAll()
+        break
+      case 'next':
+        // Countdown of the host (display only), or its cancellation
+        if (peer.host) {
+          if (m.cancel) this.#cancelNext(false)
+          else if (typeof m.label === 'string' && Number.isFinite(m.sec)) this.#showNext(m.label.slice(0, 120), Math.min(Math.max(m.sec, 1), 60), null)
+        }
+        break
+      case 'nextCancel':
+        if (room.host) this.cancelNext()
+        break
+      case 'queue':
+        if (peer.host && Array.isArray(m.items)) this.#setQueueView(m.items)
+        break
+      case 'prefetch':
+        if (peer.host && validSource(m)) this.#prefetch(m).catch((e) => console.log('[party] prefetch', e.message))
         break
       case 'close':
         // The host closed its player (auto-close option)
@@ -567,6 +642,7 @@ export class PartyController extends EventEmitter {
     this.error = null
     this.resumeAfter = false
     this.pendingLoad = false
+    this.#cancelNext(false)
     if (sameShow && this.myWatching && this.player.isOpen) {
       this.pendingLoad = true
       this.sync?.reset()
@@ -745,13 +821,313 @@ export class PartyController extends EventEmitter {
    *
    * @throws {Error} If not everyone has finished downloading.
    */
-  async watch () {
+  async watch ({ resume = false } = {}) {
     if (!this.readyPath) return
     if (!this.summary.allDone) throw new Error(t('err.notAllDone'))
-    await this.player.open(this.readyPath, { title: this.#title() })
+    const ep = this.#currentEp()
+    // Resume: the host starts where it stopped; the guests join it when their player opens
+    const start = resume && this.room?.host ? this.history.resumeAt(this.myState.ih, ep) : 0
+    await this.player.open(this.readyPath, { title: this.#title(), start })
+    this.history.begin(this.myState.ih, ep)
+    this.library.markPlayed(this.myState.ih)
     this.#setWatching(true)
     if (this.room?.host && this.options.autoLaunch) this.room.broadcast({ t: 'launch' })
   }
+
+  /** Loads the current file in the open player (another episode), paused at the start. */
+  #loadInPlayer () {
+    this.sync?.reset()
+    this.#cancelNext(false)
+    const play = this.playAfterLoad && this.room?.host
+    this.playAfterLoad = false
+    this.player.open(this.readyPath, { title: this.#title() })
+      .then(() => {
+        // After the countdown, the host starts the new episode for everyone (the others
+        // have had a moment to load it too)
+        if (play) setTimeout(() => this.player.isOpen && this.player.setPause(false).catch(() => {}), 2500)
+      })
+      .catch((e) => this.#error(e))
+    this.history.begin(this.myState.ih, this.#currentEp())
+  }
+
+  /** @returns {{ season: number, episode: number }|null} Episode being watched, for a series. */
+  #currentEp () {
+    const w = this.currentSource?.want
+    const episode = w?.episode ?? this.torrents.info?.episode ?? null
+    return w && episode ? { season: w.season, episode } : null
+  }
+
+  // ---------- Over the video: notices, reactions, wait for me ----------
+
+  /**
+   * Shows a notice over the video and in the chat.
+   *
+   * @param {string} text Notice.
+   */
+  #notice (text) {
+    this.#say('•', text)
+    if (this.myWatching) this.overlay.notice(text)
+  }
+
+  /**
+   * @param {string} from Author.
+   * @param {string} emoji Reaction.
+   */
+  #showReaction (from, emoji) {
+    if (this.myWatching) this.overlay.chatLine(from, emoji, true)
+    this.emit('reaction', { from, emoji })
+  }
+
+  /**
+   * Sends a reaction to the room (shown over everyone's video).
+   *
+   * @param {number} i Index in {@link REACTIONS}.
+   */
+  react (i) {
+    if (!this.room || !REACTIONS[i]) return
+    this.room.broadcast({ t: 'react', i })
+    this.#showReaction(this.room.name, REACTIONS[i])
+  }
+
+  /** Asks the room to wait (any member): the host pauses for everyone. */
+  hold () {
+    if (!this.room) return
+    this.room.broadcast({ t: 'hold' })
+    this.#notice(t('party.holdBy', { name: this.room.name }))
+    if (this.room.host) this.#pauseForAll()
+  }
+
+  /** Host: pauses its player, which pauses everyone through the sync. */
+  #pauseForAll () {
+    if (this.player.isOpen && !this.player.state.pause) this.player.setPause(true).catch(() => {})
+  }
+
+  // ---------- What comes next: next episode, next item of the queue ----------
+
+  /**
+   * @returns {object|null} What to play after the current media: `{ kind: 'episode', ep, label }`
+   *   (season party), `{ kind: 'library', infoHash, want, label }` (next episode owned), or
+   *   `{ kind: 'queue', id, label }`.
+   */
+  #nextTarget () {
+    const src = this.currentSource
+    const ep = this.#currentEp()
+    if (src?.want && !src.want.episode && ep) {
+      const list = this.torrents.episodeList().map((e) => e.episode).filter(Boolean)
+      const i = list.indexOf(ep.episode)
+      if (i >= 0 && i < list.length - 1) return { kind: 'episode', ep: list[i + 1], label: epCode(src.want.season, list[i + 1]) }
+    }
+    if (src?.want?.episode && ep) {
+      const n = this.library.nextEpisode(this.myState.ih, ep)
+      if (n) return { kind: 'library', infoHash: n.infoHash, want: { season: n.season, episode: n.episode }, label: epCode(n.season, n.episode) }
+    }
+    const q = this.queue[0]
+    if (q) return { kind: 'queue', id: q.id, label: q.label }
+    return null
+  }
+
+  /**
+   * Host: starts the countdown to what comes next.
+   *
+   * @param {object} target See {@link PartyController#nextTarget}.
+   */
+  #startNext (target) {
+    this.room.broadcast({ t: 'next', label: target.label, sec: NEXT_DELAY })
+    this.#showNext(target.label, NEXT_DELAY, target)
+  }
+
+  /**
+   * Shows a countdown (and, for the host, plays the target at the end).
+   *
+   * @param {string} label What comes next.
+   * @param {number} sec Seconds.
+   * @param {object|null} target Host only: what to play.
+   */
+  #showNext (label, sec, target) {
+    clearInterval(this.nextTimer)
+    this.next = { label, until: Date.now() + sec * 1000, target }
+    const tick = () => {
+      if (!this.next) return clearInterval(this.nextTimer)
+      const left = Math.ceil((this.next.until - Date.now()) / 1000)
+      if (left <= 0) {
+        clearInterval(this.nextTimer)
+        const tg = this.next.target
+        this.next = null
+        this.overlay.setBanner(null)
+        this.#push()
+        if (tg) this.#runNext(tg).catch((e) => this.#error(e))
+        return
+      }
+      this.overlay.setBanner(t('party.nextIn', { label, sec: left }) + '  ·  ' + t('party.nextCancelKey'))
+    }
+    tick()
+    this.nextTimer = setInterval(tick, 1000)
+    this.#push()
+  }
+
+  /**
+   * @param {boolean} [tell=false] Host: tell the room that the countdown stopped.
+   */
+  #cancelNext (tell = false) {
+    if (!this.next) return
+    clearInterval(this.nextTimer)
+    this.next = null
+    this.overlay.setBanner(null)
+    if (tell && this.room?.host) this.room.broadcast({ t: 'next', cancel: true })
+    this.#push()
+  }
+
+  /** Stops the countdown (host), or asks the host to (guest). */
+  cancelNext () {
+    if (!this.room) return
+    if (this.room.host) this.#cancelNext(true)
+    else this.room.broadcast({ t: 'nextCancel' })
+  }
+
+  /**
+   * Host: plays what the countdown announced.
+   *
+   * @param {object} tg Target.
+   */
+  async #runNext (tg) {
+    // Next episode: it starts playing for everyone once loaded
+    this.playAfterLoad = tg.kind !== 'queue'
+    if (tg.kind === 'episode') return this.setEpisode(tg.ep)
+    if (tg.kind === 'library') return this.shareFrom({ type: 'library', infoHash: tg.infoHash, want: tg.want })
+    if (tg.kind === 'queue') {
+      await this.queuePlay(tg.id)
+      // Another movie: the players open again once everyone has it
+      this.resumeAfter = true
+      this.#evaluate()
+    }
+  }
+
+  // ---------- Queue ----------
+
+  /** @returns {object} `queue` message: what the guests show (no sources). */
+  #queueMsg () {
+    return { t: 'queue', items: this.queue.map(({ id, meta, label, want }) => ({ id, label, want, meta: { title: meta?.title ?? '', posterPath: meta?.posterPath ?? null } })) }
+  }
+
+  /**
+   * Guests: what the host shows in its queue.
+   *
+   * @param {object[]} items Items from the host.
+   */
+  #setQueueView (items) {
+    this.queue = items.slice(0, MAX_QUEUE).filter((x) => x && typeof x.id === 'string').map((x) => ({
+      id: x.id.slice(0, 40),
+      label: String(x.label ?? '').slice(0, 200),
+      want: cleanWant(x.want),
+      meta: x.meta ? cleanMeta({ title: x.meta.title, posterPath: x.meta.posterPath }) : null
+    }))
+    this.#push()
+  }
+
+  /** Host: sends the queue to the room, and the next item for download in the background. */
+  #queueChanged () {
+    if (!this.room?.host) return
+    this.room.broadcast(this.#queueMsg())
+    const pre = this.#prefetchMsg()
+    if (pre && pre.ih !== this.prefetched) {
+      this.prefetched = pre.ih
+      this.room.broadcast(pre)
+    }
+    this.#push()
+  }
+
+  /** @returns {object|null} Host: `prefetch` message for the first item of the queue. */
+  #prefetchMsg () {
+    const q = this.queue[0]
+    if (!q?.source || q.infoHash === this.myState.ih) return null
+    return { t: 'prefetch', ih: q.infoHash, ...q.source, meta: q.meta, release: q.release, want: q.want }
+  }
+
+  /**
+   * Guests: downloads the next item of the queue in the background (solo download), so that
+   * it is ready when the room gets to it.
+   *
+   * @param {object} m `prefetch` message.
+   */
+  async #prefetch (m) {
+    const ih = typeof m.ih === 'string' ? m.ih.toLowerCase() : null
+    if (!ih || ih === this.myState.ih || this.downloads.has(ih)) return
+    const item = this.library.get(ih)
+    if (item && (item.status === 'done' || item.status === 'downloading')) return
+    const meta = m.meta ? cleanMeta(m.meta) : null
+    const want = meta?.mediaType === 'tv' ? cleanWant(m.want) : null
+    const src = m.magnet ? { magnet: m.magnet } : { torrent: Buffer.from(m.file, 'base64') }
+    const release = { name: String(m.release?.name ?? meta?.title ?? '').slice(0, 300), sourceName: 'Watch Together' }
+    await this.downloads.start(src, { meta, release, want })
+    this.#say('•', t('party.prefetching', { title: meta?.title ?? '' }))
+  }
+
+  /**
+   * Host: adds a library movie, episode or season to the queue.
+   *
+   * @param {{ infoHash: string, want?: object|null }} from Library item.
+   */
+  async queueAdd ({ infoHash, want = null }) {
+    if (!this.room?.host) throw new Error(t('err.hostOnly'))
+    if (this.queue.length >= MAX_QUEUE) throw new Error(t('err.queueFull'))
+    const item = this.library.get(infoHash)
+    if (!item) throw new Error(t('err.notInLibrary'))
+    const torrent = await this.library.torrentFile(infoHash)
+    if (!torrent && !item.magnet) throw new Error(t('err.noSavedSource'))
+    const w = item.meta?.mediaType === 'tv' ? cleanWant(want) ?? item.want ?? null : null
+    const label = item.meta.title + (w ? ' ' + (w.episode ? epCode(w.season, w.episode) : t('party.seasonLabel', { n: w.season })) : '')
+    this.queue.push({
+      id: Math.random().toString(36).slice(2, 10),
+      infoHash,
+      want: w,
+      meta: item.meta,
+      label,
+      release: item.release ? { name: item.release.name } : null,
+      source: torrent ? { file: torrent.toString('base64') } : { magnet: item.magnet }
+    })
+    this.#queueChanged()
+  }
+
+  /**
+   * Host: removes an item from the queue.
+   *
+   * @param {string} id Item id.
+   */
+  queueRemove (id) {
+    if (!this.room?.host) return
+    this.queue = this.queue.filter((q) => q.id !== id)
+    this.#queueChanged()
+  }
+
+  /**
+   * Host: moves an item up or down.
+   *
+   * @param {string} id Item id.
+   * @param {number} dir -1 (up) or 1 (down).
+   */
+  queueMove (id, dir) {
+    if (!this.room?.host) return
+    const i = this.queue.findIndex((q) => q.id === id)
+    const j = i + (dir < 0 ? -1 : 1)
+    if (i < 0 || j < 0 || j >= this.queue.length) return
+    ;[this.queue[i], this.queue[j]] = [this.queue[j], this.queue[i]]
+    this.#queueChanged()
+  }
+
+  /**
+   * Host: plays an item of the queue now (it leaves the queue).
+   *
+   * @param {string} id Item id.
+   */
+  async queuePlay (id) {
+    if (!this.room?.host) return
+    const q = this.queue.find((x) => x.id === id)
+    if (!q) return
+    this.queue = this.queue.filter((x) => x.id !== id)
+    await this.shareFrom({ type: 'library', infoHash: q.infoHash, want: q.want })
+    this.#queueChanged()
+  }
+
 
   /** @returns {string} Title of the player window: the movie, or the series and its episode code. */
   #title () {
@@ -800,8 +1176,7 @@ export class PartyController extends EventEmitter {
     this.torrents.setEpisode(ep) // updates readyPath at once if the episode is already here
     if (was && this.readyPath) {
       // Already on disk: the open player switches to it, paused at the start
-      this.sync?.reset()
-      this.player.open(this.readyPath, { title: this.#title() }).catch((e) => this.#error(e))
+      this.#loadInPlayer()
     } else if (was) {
       // Not here yet: the player closes and comes back once everyone has it
       this.#quitForSwitch()
@@ -809,7 +1184,7 @@ export class PartyController extends EventEmitter {
     }
     this.#broadcastProgress(true)
     this.#evaluate()
-    const code = 'S' + String(src.want.season).padStart(2, '0') + 'E' + String(ep ?? 1).padStart(2, '0')
+    const code = epCode(src.want.season, ep ?? 1)
     this.#say('•', t('party.episodeChanged', { ep: code }))
   }
 

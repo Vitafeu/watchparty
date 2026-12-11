@@ -7,12 +7,13 @@
 import { useEffect, useState } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
-import { img, fmtRuntime, fmtPercent, RES_LABEL, epLabel } from '../lib/format.js'
+import { img, fmtRuntime, fmtPercent, RES_LABEL, epLabel, fmtTime } from '../lib/format.js'
 import ReleaseList from '../components/ReleaseList.jsx'
 import { PosterRow } from '../components/Poster.jsx'
 import { FavoriteButton } from '../lib/menus.jsx'
 import { Empty, Loading, Progress, Tabs } from '../components/ui.jsx'
-import { IconBack, IconPlay, IconUsers, IconSearch, IconDownload, IconX, IconCopy, IconFolder } from '../components/Icons.jsx'
+import { IconBack, IconPlay, IconUsers, IconSearch, IconDownload, IconX, IconCopy, IconFolder, IconCheck } from '../components/Icons.jsx'
+import { historyMap, watchState } from '../lib/watch.js'
 import { openMenu } from '../components/ContextMenu.jsx'
 import { copyText } from '../lib/menus.jsx'
 
@@ -82,10 +83,12 @@ function Versions ({ show, want }) {
 /**
  * Series page.
  *
- * @param {{ id: number }} props TMDB id of the series.
+ * @param {{ id: number, season?: number, episode?: number }} props TMDB id of the series, and
+ *   optionally the season and episode to show first (a new episode, say).
  */
-export default function Show ({ id }) {
-  const { api, info, library, downloads, lang, t } = useStore()
+export default function Show ({ id, season: firstSeason, episode: firstEpisode }) {
+  const { api, info, library, downloads, history, lang, t } = useStore()
+  const hmap = historyMap(history)
   const { navigate, back, canGoBack } = useRouter()
   const [run] = useAction()
   const [show, setShow] = useState(null)
@@ -99,7 +102,8 @@ export default function Show ({ id }) {
     api.catalog.show(id)
       .then((s) => {
         setShow(s)
-        setSeason(s.seasons.find((x) => x.number > 0)?.number ?? s.seasons[0]?.number ?? null)
+        const asked = s.seasons.find((x) => x.number === firstSeason)
+        setSeason(asked?.number ?? s.seasons.find((x) => x.number > 0)?.number ?? s.seasons[0]?.number ?? null)
       })
       .catch((e) => setError(e.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -110,7 +114,17 @@ export default function Show ({ id }) {
     let alive = true
     setEpisodes(null)
     setOpen(null)
-    api.catalog.season(id, season).then((e) => alive && setEpisodes(e)).catch(() => alive && setEpisodes([]))
+    api.catalog.season(id, season)
+      .then((e) => {
+        if (!alive) return
+        setEpisodes(e)
+        // Episode asked for (a new episode): its versions open, and it comes into view
+        if (season === firstSeason && firstEpisode && e.some((x) => x.number === firstEpisode)) {
+          setOpen(firstEpisode)
+          setTimeout(() => document.getElementById('ep-' + firstEpisode)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 200)
+        }
+      })
+      .catch(() => alive && setEpisodes([]))
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, season])
@@ -211,12 +225,15 @@ export default function Show ({ id }) {
                 const upcoming = e.airDate && e.airDate > today
                 const want = { season, episode: e.number }
                 const code = epLabel(season, e.number)
+                const ws = mine ? watchState(hmap, mine.item.infoHash, want) : null
                 // Right click on an episode
                 const menu = (ev) => {
                   ev.preventDefault()
                   openMenu(ev, [
                     { title: `${code} · ${e.name}` },
-                    mine?.available && { label: t('common.watch'), icon: IconPlay, onSelect: () => run(() => api.library.play(mine.item.infoHash, want)) },
+                    mine?.available && { label: ws?.resume ? t('watch.resumeAt', { time: fmtTime(ws.resume) }) : t('common.watch'), icon: IconPlay, onSelect: () => run(() => api.library.play(mine.item.infoHash, want)) },
+                    mine?.available && ws?.resume > 0 && { label: t('watch.fromStart'), onSelect: () => run(() => api.library.play(mine.item.infoHash, want, { fromStart: true })) },
+                    mine && { label: ws?.watched ? t('watch.markUnwatched') : t('watch.markWatched'), icon: IconCheck, onSelect: () => api.history.mark(mine.item.infoHash, want, !ws?.watched) },
                     mine?.available && { label: t('show.episodeParty'), icon: IconUsers, onSelect: () => partyOn(mine.item.infoHash, want) },
                     seasonParty && { label: t('show.seasonParty'), icon: IconUsers, onSelect: seasonParty },
                     mine?.available && { label: t('library.showInFolder'), icon: IconFolder, onSelect: () => run(() => api.library.reveal(mine.item.infoHash, want)) },
@@ -226,9 +243,11 @@ export default function Show ({ id }) {
                   ])
                 }
                 return (
-                  <li key={e.number} className={'episode' + (open === e.number ? ' open' : '') + (upcoming ? ' upcoming' : '')} onContextMenu={menu}>
+                  <li id={'ep-' + e.number} key={e.number} className={'episode' + (open === e.number ? ' open' : '') + (upcoming ? ' upcoming' : '') + (ws?.watched ? ' watched' : '')} onContextMenu={menu}>
                     <div className="ep-still">
                       {e.stillPath ? <img src={img(e.stillPath, 'w300')} alt="" loading="lazy" /> : <span>{e.number}</span>}
+                      {ws?.watched && <span className="ep-seen" title={t('watch.watched')}><IconCheck width={14} height={14} /></span>}
+                      {!ws?.watched && ws?.ratio > 0 && <i className="ep-bar" style={{ width: `${ws.ratio * 100}%` }} />}
                     </div>
                     <div className="ep-body">
                       <div className="ep-head">
@@ -244,7 +263,7 @@ export default function Show ({ id }) {
                     <div className="ep-actions">
                       {mine?.available && (
                         <>
-                          <button className="btn btn-primary btn-sm" onClick={() => run(() => api.library.play(mine.item.infoHash, want))}><IconPlay />{t('common.watch')}</button>
+                          <button className="btn btn-primary btn-sm" onClick={() => run(() => api.library.play(mine.item.infoHash, want))}><IconPlay />{ws?.resume ? fmtTime(ws.resume) : t('common.watch')}</button>
                           <button className="btn btn-sm" title={t('common.watchParty')} onClick={() => run(async () => { await api.party.create({ from: { type: 'library', infoHash: mine.item.infoHash, want } }); navigate('party') })}><IconUsers /></button>
                         </>
                       )}

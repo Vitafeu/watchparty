@@ -5,18 +5,24 @@
  * The business logic lives in the imported modules.
  */
 
-import { app, BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow, dialog, Notification } from 'electron'
 import { Settings } from './services/settings.js'
 import { Library } from './services/library.js'
 import { Tmdb } from './services/tmdb.js'
 import { SourceManager } from './sources/manager.js'
 import { DownloadManager } from './torrent/downloads.js'
 import { MpvPlayer } from './player/mpv.js'
+import { Overlay } from './player/overlay.js'
+import { SoloPlayback } from './player/solo.js'
+import { WatchHistory } from './services/history.js'
+import { SeriesUpdates } from './services/updates.js'
 import { PartyController } from './party/controller.js'
 import { warmUp } from './party/room.js'
 import { createMainWindow } from './window.js'
 import { registerIpc } from './ipc.js'
 import { t, setLanguage } from './i18n.js'
+import { normalizeCode, formatCode } from './party/code.js'
+import path from 'node:path'
 
 // Single instance: the torrent ports and the mpv socket cannot be shared
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -34,6 +40,9 @@ process.on('uncaughtException', (err) => {
     dialog.showErrorBox('WatchParty', String(err?.stack ?? err))
   } catch {}
 })
+
+// Windows: notifications need the id of the app
+if (process.platform === 'win32') app.setAppUserModelId('ch.vitafeu.watchparty')
 
 // Every page and helper process runs in the Chromium sandbox
 // (unless explicitly disabled with --no-sandbox, e.g. in a container running as root)
@@ -55,6 +64,36 @@ app.on('web-contents-created', (_e, contents) => {
 let win = null
 const getWin = () => win
 
+// --- Invitation links: watchparty://join/<room code> ---
+const PROTOCOL = 'watchparty'
+if (process.defaultApp) {
+  // Development: Electron must be given the path of the app
+  if (process.argv.length >= 2) app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])])
+} else {
+  app.setAsDefaultProtocolClient(PROTOCOL)
+}
+
+/**
+ * Room code of an invitation link found in command-line arguments.
+ *
+ * @param {string[]} argv Arguments (the system passes the link as one of them).
+ * @returns {string|null} Formatted room code, or null.
+ */
+function inviteFrom (argv) {
+  const link = argv.find((a) => typeof a === 'string' && a.toLowerCase().startsWith(PROTOCOL + '://'))
+  if (!link) return null
+  try {
+    const u = new URL(link)
+    if (u.hostname !== 'join') return null
+    const code = normalizeCode(decodeURIComponent(u.pathname.replace(/^\/+|\/+$/g, '')))
+    return code ? formatCode(code) : null
+  } catch {
+    return null
+  }
+}
+// Invitation that started the app, given to the interface when it asks for it
+let pendingInvite = inviteFrom(process.argv)
+
 /**
  * Sends an event to the interface, if the window is still open.
  *
@@ -65,10 +104,23 @@ function send (channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data)
 }
 
-app.on('second-instance', () => {
+app.on('second-instance', (_e, argv) => {
+  const code = inviteFrom(argv)
+  if (code) {
+    pendingInvite = code
+    send('invite', code)
+  }
   if (!win) return
   if (win.isMinimized()) win.restore()
   win.focus()
+})
+// macOS gives links through this event
+app.on('open-url', (e, url) => {
+  e.preventDefault()
+  const code = inviteFrom([url])
+  if (!code) return
+  pendingInvite = code
+  send('invite', code)
 })
 
 app.whenReady().then(async () => {
@@ -81,7 +133,13 @@ app.whenReady().then(async () => {
   const sources = new SourceManager(settings)
   const downloads = new DownloadManager({ settings, library })
   const player = new MpvPlayer()
-  const party = new PartyController({ settings, library, downloads, sources, player })
+  const overlay = new Overlay(player)
+  const history = new WatchHistory().load()
+  const party = new PartyController({ settings, library, downloads, sources, player, history, overlay })
+  const solo = new SoloPlayback({ player, library, history, overlay, inParty: () => party.active })
+  // Positions are recorded while the player plays, solo or in a room
+  player.on('state', (s) => history.update(s))
+  player.on('close', () => history.commit())
 
   // --- Events sent to the interface ---
   settings.on('change', () => send('settings', settings.publicView()))
@@ -95,11 +153,41 @@ app.whenReady().then(async () => {
   party.on('state', (s) => send('party', s))
   party.on('voice-in', (id, data) => send('voice', { id, data }))
   party.on('voice-leave', (id) => send('voice', { id, left: true }))
+  party.on('reaction', (r) => send('reaction', r))
+  history.on('change', () => send('history', history.list()))
+  // New episodes of the series in My list: home page row, notification and toast
+  const updates = new SeriesUpdates({ settings, tmdb })
+  updates.on('change', () => send('updates', updates.list()))
+  updates.on('new', (items) => {
+    for (const it of items.slice(0, 3)) {
+      const code = 'S' + String(it.season).padStart(2, '0') + 'E' + String(it.episode).padStart(2, '0')
+      const text = t('updates.toast', { title: it.title, code })
+      send('toast', { kind: 'ok', text })
+      if (Notification.isSupported()) {
+        const n = new Notification({ title: t('updates.notifTitle'), body: text, silent: true })
+        n.on('click', () => {
+          if (!win) return
+          if (win.isMinimized()) win.restore()
+          win.focus()
+        })
+        n.show()
+      }
+    }
+  })
+  updates.start()
   player.on('state', (s) => send('player', { open: true, ...s }))
   player.on('close', () => send('player', { open: false }))
   player.on('error', (e) => send('toast', { kind: 'error', text: e }))
 
-  registerIpc({ settings, library, downloads, sources, tmdb, party, player, getWin })
+  registerIpc({
+    settings, library, downloads, sources, tmdb, party, player, history, solo, updates, getWin,
+    // The interface takes the invitation once (it only prefills the code: joining stays a click)
+    takeInvite: () => {
+      const c = pendingInvite
+      pendingInvite = null
+      return c
+    }
+  })
 
   warmUp()
   win = createMainWindow()
@@ -108,6 +196,8 @@ app.whenReady().then(async () => {
   downloads.resumeInterrupted(library.interrupted ?? [])
 
   app.on('before-quit', () => {
+    history.commit()
+    history.flush()
     player.quit()
     party.leave().catch(() => {})
     downloads.destroy().catch(() => {})

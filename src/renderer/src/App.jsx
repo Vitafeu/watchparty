@@ -3,12 +3,14 @@
  * page, the player bar and the notifications.
  */
 
+import { useEffect } from 'react'
 import { useStore } from './lib/store.jsx'
 import { useRouter } from './lib/router.jsx'
 import Sidebar from './components/Sidebar.jsx'
 import PlayerBar from './components/PlayerBar.jsx'
 import { Loading } from './components/ui.jsx'
 import { ContextMenuHost } from './components/ContextMenu.jsx'
+import Shortcuts from './components/Shortcuts.jsx'
 import Onboarding from './pages/Onboarding.jsx'
 import Home from './pages/Home.jsx'
 import Search from './pages/Search.jsx'
@@ -39,8 +41,16 @@ function Toasts () {
 
 /** Application shell. */
 export default function App () {
-  const { settings, lang } = useStore()
-  const { route } = useRouter()
+  const { settings, lang, invite, party, toast, t } = useStore()
+  const { route, navigate } = useRouter()
+
+  // An invitation link opens the Watch Together lobby with the code filled in
+  useEffect(() => {
+    if (!invite || !settings?.onboarded) return
+    if (party?.active) toast('error', t('party.inviteInRoom'))
+    else navigate('party')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invite?.at, settings?.onboarded])
 
   if (!settings) return <Loading />
   if (!settings.onboarded) {
@@ -67,6 +77,7 @@ export default function App () {
       <PlayerBar />
       <Toasts />
       <ContextMenuHost />
+      <Shortcuts />
     </div>
   )
 }

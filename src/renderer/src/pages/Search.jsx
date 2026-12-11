@@ -16,14 +16,15 @@ const memory = { query: '', tab: null, movies: null, releases: null }
 /**
  * Search page.
  *
- * @param {{ tab?: 'movies'|'releases' }} props Tab to open.
+ * @param {{ tab?: 'movies'|'releases', q?: string }} props Tab to open, and a text to search right away
+ *   (from the quick search).
  */
-export default function Search ({ tab: initialTab }) {
+export default function Search ({ tab: initialTab, q: initialQuery }) {
   const { api, settings, toast, t } = useStore()
   const { navigate } = useRouter()
   const hasTmdb = settings.tmdb.hasKey
   const [tab, setTab] = useState(initialTab ?? memory.tab ?? (hasTmdb ? 'movies' : 'torrents'))
-  const [query, setQuery] = useState(memory.query)
+  const [query, setQuery] = useState(initialQuery ?? memory.query)
   const [movies, setMovies] = useState(memory.movies)
   const [releases, setReleases] = useState(memory.releases)
   const [loading, setLoading] = useState(false)
@@ -31,13 +32,17 @@ export default function Search ({ tab: initialTab }) {
   const [run] = useAction()
   const input = useRef(null)
 
-  useEffect(() => input.current?.focus(), [])
+  useEffect(() => {
+    input.current?.focus()
+    if (initialQuery?.trim()) search(tab, initialQuery)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   useEffect(() => {
     Object.assign(memory, { query, tab, movies, releases })
   }, [query, tab, movies, releases])
 
-  const search = async (which = tab) => {
-    const q = query.trim()
+  const search = async (which = tab, text = query) => {
+    const q = text.trim()
     if (!q) return
     setLoading(true)
     try {

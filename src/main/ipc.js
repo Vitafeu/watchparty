@@ -67,10 +67,10 @@ function movieArg (m = {}) {
  * Each handler answers `{ ok: true, data }` or `{ ok: false, error }` (readable message),
  * which the preload script turns back into a value or an exception.
  *
- * @param {object} ctx Services: `settings`, `library`, `downloads`, `sources`, `tmdb`, `party`, `player`, and `getWin()`.
+ * @param {object} ctx Services: `settings`, `library`, `downloads`, `sources`, `tmdb`, `party`, `player`, `history`, `solo`, `updates`, `takeInvite()` and `getWin()`.
  */
 export function registerIpc (ctx) {
-  const { settings, library, downloads, sources, tmdb, party, player, getWin } = ctx
+  const { settings, library, downloads, sources, tmdb, party, player, history, solo, updates, takeInvite, getWin } = ctx
 
   // Only the app page, in the main window, may call the main process
   const devUrl = process.env.ELECTRON_RENDERER_URL
@@ -233,17 +233,12 @@ export function registerIpc (ctx) {
 
   // --- Library ---
   handle('library:list', () => library.list())
-  handle('library:play', async (ih, episode) => {
+  handle('library:play', async (ih, episode, opts) => {
     hash(ih)
     if (party.active && party.infoHash !== ih) throw new Error(t('err.inPartyOtherMovie'))
-    if (party.active) return party.watch()
+    if (party.active) return party.watch({ resume: !opts?.fromStart })
     const ep = cleanWant(episode)
-    const p = library.videoPath(ih, ep?.episode ? ep : null)
-    if (!p) throw new Error(t('err.fileMissing'))
-    const name = library.get(ih)?.meta?.title
-    const pad = (n) => String(n).padStart(2, '0')
-    await player.open(p, { title: ep?.episode ? `${name} S${pad(ep.season)}E${pad(ep.episode)}` : name })
-    library.markPlayed(ih)
+    return solo.play(ih, ep?.episode ? ep : null, { resume: !opts?.fromStart })
   })
   handle('library:reveal', (ih, episode) => {
     const ep = cleanWant(episode)
@@ -256,6 +251,23 @@ export function registerIpc (ctx) {
     return downloads.verifyEpisodes(ih)
   })
   handle('library:remove', (ih, deleteFiles) => downloads.remove(hash(ih), !!deleteFiles))
+  handle('library:cleanup', async (list) => {
+    // Watched movies and episodes chosen by the user in the cleanup dialog
+    if (!Array.isArray(list)) return 0
+    let n = 0
+    for (const x of list.slice(0, 500)) {
+      const ih = hash(x?.infoHash)
+      if (downloads.has(ih) || party.infoHash === ih) continue // in use
+      if (Array.isArray(x.episodes)) {
+        const eps = x.episodes.map(cleanWant).filter((e) => e?.episode)
+        if (eps.length) n += await library.removeEpisodes(ih, eps)
+      } else {
+        await downloads.remove(ih, true)
+        n++
+      }
+    }
+    return n
+  })
   handle('library:openFolder', () => shell.openPath(settings.get().downloadDir))
   handle('library:disk', () => library.diskUsage())
 
@@ -276,6 +288,7 @@ export function registerIpc (ctx) {
     throw new Error(t('err.invalidSource'))
   }
   handle('party:state', () => party.snapshot())
+  handle('party:invite', () => takeInvite())
   handle('party:create', (opts) => party.create({ name: str(opts?.name, 24), from: partyFrom(opts?.from) }))
   handle('party:join', (opts) => party.join({ code: str(opts?.code, 64), name: str(opts?.name, 24) }))
   handle('party:leave', () => party.leave())
@@ -288,9 +301,28 @@ export function registerIpc (ctx) {
     if (buf.length > 5 * 1024 * 1024) throw new Error(t('err.torrentTooBig'))
     return party.shareFrom({ type: 'file', buffer: buf })
   })
-  handle('party:options', (o) => party.setOptions({ guestControl: !!o?.guestControl, autoLaunch: !!o?.autoLaunch }))
+  handle('party:options', (o) => party.setOptions({ guestControl: !!o?.guestControl, autoLaunch: !!o?.autoLaunch, autoClose: !!o?.autoClose }))
   handle('party:chat', (text) => party.chatSend(str(text, 500)))
-  handle('party:watch', () => party.watch())
+  handle('party:watch', (opts) => party.watch({ resume: !!opts?.resume }))
+  handle('party:react', (i) => party.react(Number.isInteger(i) ? i : -1))
+  handle('party:hold', () => party.hold())
+  handle('party:nextCancel', () => party.cancelNext())
+  handle('party:queueAdd', (from) => party.queueAdd({ infoHash: hash(from?.infoHash), want: cleanWant(from?.want) }))
+  handle('party:queueRemove', (id) => party.queueRemove(str(id, 40)))
+  handle('party:queueMove', (id, dir) => party.queueMove(str(id, 40), dir < 0 ? -1 : 1))
+  handle('party:queuePlay', (id) => party.queuePlay(str(id, 40)))
+
+  // --- New episodes of the series in My list ---
+  handle('updates:list', () => updates.list())
+  handle('updates:dismiss', (id) => updates.dismiss(Number.isInteger(id) ? id : -1))
+  handle('updates:check', () => updates.check())
+
+  // --- Watch history ---
+  handle('history:list', () => history.list())
+  handle('history:mark', (ih, episode, watched) => {
+    const ep = cleanWant(episode)
+    history.mark(hash(ih), ep?.episode ? ep : null, !!watched)
+  })
   handle('party:voice', (v) => party.setVoice({ on: !!v?.on, muted: !!v?.muted }))
   // Voice packets: fire-and-forget (no reply, no queue), to keep the delay as low as possible
   ipcMain.on('voice:out', (e, data) => {

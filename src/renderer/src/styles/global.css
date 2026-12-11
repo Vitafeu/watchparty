@@ -368,7 +368,7 @@ input[type='checkbox'] { accent-color: var(--beam); width: 16px; height: 16px; }
 .ep-list { display: flex; flex-direction: column; gap: 14px; max-height: 52vh; overflow-y: auto; padding-right: 4px; }
 .ep-season { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-family: var(--marquee); font-size: 22px; font-weight: 800; text-transform: uppercase; color: var(--dust); margin-bottom: 4px; }
 .ep-season .btn { font-family: var(--text); text-transform: none; font-size: 12.5px; font-weight: 600; }
-.ep-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto auto auto auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--aisle); }
+.ep-row { display: grid; grid-template-columns: 76px 16px minmax(0, 1fr) auto auto auto auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--aisle); }
 .ep-code { font-family: var(--marquee); font-size: 20px; font-weight: 800; color: var(--beam); }
 
 @media (max-width: 900px) {
@@ -801,3 +801,85 @@ body::after {
 .picker-season-head b { font-family: var(--marquee); font-size: 22px; font-weight: 800; text-transform: uppercase; color: var(--dust); }
 .picker-eps { display: flex; flex-wrap: wrap; gap: 6px; }
 .picker-eps .season-ep.on { cursor: pointer; }
+
+/* ---------- Watch history ---------- */
+.ep-still { position: relative; }
+.ep-seen {
+  position: absolute; top: 6px; left: 6px; display: grid; place-items: center; width: 24px; height: 24px;
+  border-radius: 50%; background: var(--exit); color: var(--velvet);
+}
+.ep-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--beam); }
+.episode.watched .ep-name { color: var(--dust); }
+.ep-mark { display: inline-grid; place-items: center; width: 16px; color: var(--exit); }
+/* The resume button carries how far the movie got, as a thin line at its foot */
+.btn.resume { position: relative; overflow: hidden; }
+.btn.resume::after {
+  content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: calc(var(--p, 0) * 100%);
+  background: rgba(22, 12, 16, 0.55);
+}
+
+/* ---------- Cleanup ---------- */
+.storage-clean {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px;
+  padding: 10px 12px; border-radius: var(--r-control); background: var(--velvet-deep); color: var(--dust); font-size: 13px;
+}
+.storage-clean.low { color: var(--screen); box-shadow: inset 3px 0 0 var(--beam); }
+.cleanup-list { display: flex; flex-direction: column; max-height: 46vh; overflow-y: auto; border: 1px solid var(--aisle); border-radius: var(--r-control); }
+.cleanup-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--aisle); cursor: pointer; font-size: 13.5px; }
+.cleanup-row:last-child { border-bottom: 0; }
+.cleanup-row input { accent-color: var(--alarm); }
+
+/* ---------- Watch Together: wait, reactions, next, queue, invitation ---------- */
+.card { position: relative; }
+.react-bar { margin-top: 12px; gap: 6px; }
+.react-btn {
+  width: 34px; height: 34px; border: 1px solid var(--curtain); border-radius: 50%; background: var(--velvet-deep);
+  font-size: 17px; line-height: 1; cursor: pointer; transition: transform 0.15s var(--dimmer), border-color 0.15s;
+}
+.react-btn:hover { transform: translateY(-2px) scale(1.08); border-color: var(--beam); }
+.react-btn:active { transform: scale(0.92); }
+.floaters { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: var(--r-panel); }
+.floater {
+  position: absolute; bottom: 10px; display: flex; flex-direction: column; align-items: center; font-size: 30px;
+  animation: float-up 2.6s var(--dimmer) forwards;
+}
+.floater small { font-size: 10.5px; color: var(--dust); }
+@keyframes float-up {
+  0% { opacity: 0; transform: translateY(10px) scale(0.6); }
+  15% { opacity: 1; transform: translateY(-10px) scale(1.1); }
+  100% { opacity: 0; transform: translateY(-160px) scale(0.9); }
+}
+.next-up {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 10px 12px;
+  border-radius: var(--r-control); background: var(--beam-glow); border: 1px solid rgba(244, 184, 96, 0.3);
+}
+.next-ring { position: relative; display: grid; place-items: center; width: 40px; height: 40px; flex: none; }
+.next-ring::before {
+  content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(var(--beam) calc(var(--p) * 360deg), var(--curtain) 0);
+  -webkit-mask: radial-gradient(circle, transparent 15px, #000 16px); mask: radial-gradient(circle, transparent 15px, #000 16px);
+  transition: background 0.25s linear;
+}
+.next-ring b { position: relative; font-family: var(--marquee); font-size: 20px; color: var(--beam); }
+.queue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.queue-item { display: flex; align-items: center; gap: 10px; }
+.queue-thumb { width: 34px; aspect-ratio: 2 / 3; flex: none; overflow: hidden; border-radius: 2px; background: var(--velvet-deep); }
+.queue-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.queue-name { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-actions { gap: 2px; }
+.alert.ok { border-left-color: var(--exit); background: rgba(95, 191, 143, 0.08); color: #bfe6d1; }
+.invite-alert { margin-bottom: 10px; }
+
+/* ---------- Quick search and shortcuts ---------- */
+.quick { display: flex; flex-direction: column; gap: 10px; }
+.quick-input { position: relative; }
+.quick-input svg { position: absolute; left: 12px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--dust); }
+.quick-input .input { width: 100%; padding-left: 40px; font-size: 16px; height: 46px; }
+.quick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; }
+.quick-item { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 4px; cursor: pointer; font-size: 14px; }
+.quick-item.on { background: var(--beam-glow); color: var(--beam); }
+.quick-thumb { display: grid; place-items: center; width: 26px; aspect-ratio: 2 / 3; flex: none; overflow: hidden; border-radius: 2px; color: var(--dust); }
+.quick-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.keys { border-collapse: collapse; font-size: 13.5px; }
+.keys td { padding: 6px 14px 6px 0; vertical-align: middle; }
+.keys td:first-child { white-space: nowrap; }
