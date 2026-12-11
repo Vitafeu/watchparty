@@ -40,9 +40,19 @@ export default function Settings () {
 
       <div className="settings-grid">
         <section className="card">
-          <div className="card-title">{t('settings.language')}</div>
-          <LanguageSelect />
+          <div className="card-title">{t('settings.general')}</div>
+          <Field label={t('settings.language')}>
+            <LanguageSelect />
+          </Field>
           <p className="small faint" style={{ marginTop: 10 }}>{t('settings.languageHelp')}</p>
+          <div style={{ marginTop: 12 }}>
+            <Toggle
+              title={t('settings.fullscreen')}
+              hint={t('settings.fullscreenHint')}
+              checked={prefs.fullscreen !== false}
+              onChange={(v) => save({ prefs: { fullscreen: v } })}
+            />
+          </div>
         </section>
 
         <section className="card">

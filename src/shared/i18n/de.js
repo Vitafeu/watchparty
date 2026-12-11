@@ -566,4 +566,7 @@ export default {
   'queue.added': 'Zur Warteschlange hinzugefügt',
   'picker.modePlay': 'Jetzt ansehen',
   'picker.modeQueue': 'Zur Warteschlange',
+  'settings.general': 'Allgemein',
+  'settings.fullscreen': 'Medien im Vollbild öffnen',
+  'settings.fullscreenHint': 'Der Player öffnet sich im Vollbild (F oder Doppelklick zum Verlassen)',
 }

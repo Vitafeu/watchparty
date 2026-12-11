@@ -589,4 +589,7 @@ export default {
   'queue.added': 'Added to the queue',
   'picker.modePlay': 'Watch now',
   'picker.modeQueue': 'Add to the queue',
+  'settings.general': 'General',
+  'settings.fullscreen': 'Open media in full screen',
+  'settings.fullscreenHint': 'The player opens in full screen (F or double click to leave it)',
 }

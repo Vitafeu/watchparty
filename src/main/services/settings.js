@@ -30,7 +30,7 @@ function defaults () {
     sources: [],
     ui: { language: 'en' },
     tmdb: { apiKey: '', language: 'en-US' },
-    prefs: { audioLang: 'en', maxResolution: 'auto', maxSizeGB: 0, seedAfterDownload: false },
+    prefs: { audioLang: 'en', maxResolution: 'auto', maxSizeGB: 0, seedAfterDownload: false, fullscreen: true },
     party: { nickname: '' },
     favorites: []
   }
@@ -255,6 +255,7 @@ export class Settings extends EventEmitter {
       if (MAX_RES.has(String(p.maxResolution))) d.prefs.maxResolution = String(p.maxResolution)
       if (Number.isFinite(p.maxSizeGB) && p.maxSizeGB >= 0 && p.maxSizeGB <= 500) d.prefs.maxSizeGB = p.maxSizeGB
       if (typeof p.seedAfterDownload === 'boolean') d.prefs.seedAfterDownload = p.seedAfterDownload
+      if (typeof p.fullscreen === 'boolean') d.prefs.fullscreen = p.fullscreen
     }
     if (patch.party && typeof patch.party.nickname === 'string') {
       d.party.nickname = patch.party.nickname.trim().slice(0, 24)

@@ -132,7 +132,8 @@ app.whenReady().then(async () => {
   const tmdb = new Tmdb(settings)
   const sources = new SourceManager(settings)
   const downloads = new DownloadManager({ settings, library })
-  const player = new MpvPlayer()
+  // The window opens in full screen unless turned off in the settings
+  const player = new MpvPlayer({ fullscreen: () => settings.get().prefs.fullscreen !== false })
   const overlay = new Overlay(player)
   const history = new WatchHistory().load()
   const party = new PartyController({ settings, library, downloads, sources, player, history, overlay })

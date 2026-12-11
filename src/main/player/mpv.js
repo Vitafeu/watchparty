@@ -136,8 +136,12 @@ const OBSERVED = ['pause', 'time-pos', 'duration', 'paused-for-cache', 'eof-reac
  * @fires MpvPlayer#error With a readable message.
  */
 export class MpvPlayer extends EventEmitter {
-  constructor () {
+  /**
+   * @param {{ fullscreen?: () => boolean }} [opts] `fullscreen`: whether a new mpv window opens in full screen.
+   */
+  constructor ({ fullscreen = () => false } = {}) {
     super()
+    this.fullscreen = fullscreen
     this.proc = null
     this.sock = null
     this.reqId = 0
@@ -352,6 +356,7 @@ export class MpvPlayer extends EventEmitter {
       '--title=${media-title} — WatchParty',
       ...(mediaTitle ? ['--force-media-title=' + mediaTitle] : []),
       ...(start ? ['--start=' + start] : []),
+      ...(this.fullscreen() ? ['--fullscreen=yes'] : []),
       '--msg-level=all=warn',
       ...EXTRA_ARGS,
       '--',

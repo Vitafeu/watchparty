@@ -566,4 +566,7 @@ export default {
   'queue.added': 'Ajouté à la file',
   'picker.modePlay': 'Regarder maintenant',
   'picker.modeQueue': 'Ajouter à la file',
+  'settings.general': 'Général',
+  'settings.fullscreen': 'Lancer le média en plein écran',
+  'settings.fullscreenHint': 'Le lecteur s’ouvre en plein écran (F ou double-clic pour en sortir)',
 }

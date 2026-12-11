@@ -566,4 +566,7 @@ export default {
   'queue.added': 'Añadido a la cola',
   'picker.modePlay': 'Ver ahora',
   'picker.modeQueue': 'Añadir a la cola',
+  'settings.general': 'General',
+  'settings.fullscreen': 'Abrir el contenido en pantalla completa',
+  'settings.fullscreenHint': 'El reproductor se abre en pantalla completa (F o doble clic para salir)',
 }
