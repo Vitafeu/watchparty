@@ -27,6 +27,7 @@ export function StoreProvider ({ children }) {
   const [history, setHistory] = useState([])
   const [updates, setUpdates] = useState([])
   const [invite, setInvite] = useState(null)
+  const [update, setUpdate] = useState(null)
   const toastId = useRef(0)
 
   // Interface language (English until the settings are loaded)
@@ -54,10 +55,12 @@ export function StoreProvider ({ children }) {
     api.party.state().then(setParty)
     api.history.list().then(setHistory)
     api.updates.list().then(setUpdates)
+    api.update.state().then(setUpdate).catch(() => {})
     api.party.takeInvite().then((c) => c && setInvite({ code: c, at: Date.now() })).catch(() => {})
     const offs = [
       api.on('history', setHistory),
       api.on('updates', setUpdates),
+      api.on('update', setUpdate),
       api.on('invite', (c) => setInvite({ code: c, at: Date.now() })),
       api.on('settings', (s) => {
         setSettings(s)
@@ -78,8 +81,8 @@ export function StoreProvider ({ children }) {
   }, [party?.active])
 
   const value = useMemo(
-    () => ({ api, t, lang, settings, setSettings, info, refreshInfo, library, downloads, party, player, toasts, toast, history, updates, invite, setInvite }),
-    [t, lang, settings, info, refreshInfo, library, downloads, party, player, toasts, toast, history, updates, invite]
+    () => ({ api, t, lang, settings, setSettings, info, refreshInfo, library, downloads, party, player, toasts, toast, history, updates, invite, setInvite, update }),
+    [t, lang, settings, info, refreshInfo, library, downloads, party, player, toasts, toast, history, updates, invite, update]
   )
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>
 }

@@ -97,8 +97,9 @@ export class PartyController extends EventEmitter {
   /**
    * @param {{ settings: object, library: object, downloads: object, sources: object, player: object, history: object, overlay: object }} deps Services.
    */
-  constructor ({ settings, library, downloads, sources, player, history, overlay }) {
+  constructor ({ settings, library, downloads, sources, player, history, overlay, version = null }) {
     super()
+    this.version = version
     this.history = history
     this.overlay = overlay
     this.settings = settings
@@ -167,6 +168,7 @@ export class PartyController extends EventEmitter {
     this.peerStates = new Map()
     this.peerWatching = new Map()
     this.peerVoice = new Map() // id -> { on, muted }
+    this.warnedVersion = new Set() // members already told about a different version
     this.myVoice = { on: false, muted: false }
     this.myState = idleState()
     this.myWatching = false
@@ -279,7 +281,8 @@ export class PartyController extends EventEmitter {
         progress: s?.progress ?? 0,
         full: !!s?.full,
         watching: me ? this.myWatching : !!this.peerWatching.get(p.id),
-        voice: me ? { ...this.myVoice } : this.peerVoice.get(p.id) ?? { on: false, muted: false }
+        voice: me ? { ...this.myVoice } : this.peerVoice.get(p.id) ?? { on: false, muted: false },
+        version: me ? this.version : p.version ?? null
       }
     })
   }
@@ -459,12 +462,21 @@ export class PartyController extends EventEmitter {
     this.code = code
     this.torrents.dir = this.settings.get().downloadDir
 
-    const room = new Room()
+    const room = new Room({ version: this.version })
     this.room = room
     this.sync = new SyncManager(room, this.player)
     this.#applyLock()
 
     room.on('peers', (list) => {
+      // A member with another version of the app: some features may not work between you
+      for (const p of list) {
+        if (p.id === room.myId || !this.version || this.warnedVersion.has(p.id) || p.version === undefined) continue
+        // (undefined: its hello has not arrived yet; null: a version too old to tell it)
+        if (p.version !== this.version) {
+          this.warnedVersion.add(p.id)
+          this.#say('•', t('party.versionMismatch', { name: p.name, theirs: p.version ?? '?', mine: this.version }))
+        }
+      }
       this.lastPeers = list
       this.#evaluate()
     })

@@ -24,11 +24,14 @@ The interface is available in English, French, German and Spanish (chosen on fir
 **From a release (recommended).** Download the installer from the
 [Releases](https://github.com/Vitafeu/watchparty/releases) page:
 
-- **Windows**: `WatchParty Setup x.y.z.exe`. The installer is not signed, so Windows SmartScreen may show
+- **Windows**: `WatchParty-Setup-x.y.z.exe`. The installer is not signed, so Windows SmartScreen may show
   "Windows protected your PC": click *More info*, then *Run anyway* (only for a file downloaded from this page).
 - **Linux**: `WatchParty-x.y.z.AppImage`. Make it executable (`chmod +x WatchParty-*.AppImage`), then run it.
 
-The mpv player is bundled with the installers: there is nothing else to install.
+The mpv player is bundled with the installers: there is nothing else to install. The installed app updates
+itself: it looks for a new release at startup and every 6 hours, downloads it in the background (checked against
+the SHA-512 published with it), and offers to restart; otherwise the update is installed when the app quits.
+All the members of a room should use the same version: the room warns when they differ.
 
 **From the source code.** You need [Node.js](https://nodejs.org) 22 LTS or newer, git, and mpv installed on the
 system (development builds use the system mpv):
@@ -110,9 +113,34 @@ npm run check:i18n   # checks that every language has every translation
 npm run reset        # resets the app data (settings, sources, library); add -- --films to delete the movies too
 npm run dist:linux   # AppImage (on Linux)
 npm run dist:win     # NSIS installer (on Windows)
+npm run release:linux  # AppImage, uploaded to the draft GitHub release (needs GH_TOKEN, see "Releasing a version")
+npm run release:win    # NSIS installer, uploaded to the draft GitHub release
 ```
 
 Useful variables: `WATCHPARTY_MPV` (path to mpv), `WATCHPARTY_MPV_ARGS` (extra options, e.g. `--hwdec=no`).
+
+## Releasing a version
+
+Releases are built on each system (Windows for the installer, Linux for the AppImage) and uploaded to a
+**draft** GitHub release, which you then publish: installed apps only see published releases.
+
+1. Put the mpv binaries in `vendor/mpv-win` (Windows) or `vendor/mpv-linux` (Linux): `scripts/check-vendor.mjs`
+   refuses to build if they do not match `vendor/checksums.json`.
+2. Raise the version in `package.json` (e.g. `npm version 0.3.0 --no-git-tag-version`), commit and push to `main`.
+3. Create a GitHub token that can write to the repository: a fine-grained token limited to `Vitafeu/watchparty`
+   with *Contents: Read and write*. Put it in the `GH_TOKEN` variable of your terminal only, never in a file of
+   the project:
+   - PowerShell: `$env:GH_TOKEN = "github_pat_..."`
+   - bash: `export GH_TOKEN=github_pat_...`
+4. Build and upload: `npm run release:win` on Windows, `npm run release:linux` on Linux. Both add their files
+   (installer or AppImage, `latest.yml` or `latest-linux.yml`, block maps) to the same draft release `vX.Y.Z`.
+5. On GitHub, *Releases*: open the draft, write the notes, then *Publish release*. The tag `vX.Y.Z` is created
+   on `main` at that moment.
+
+`npm run dist:win` / `dist:linux` build the same files locally without uploading anything.
+
+The installers are not signed: Windows SmartScreen warns about an unknown publisher at the first installation.
+Updates are still checked against the SHA-512 listed in `latest.yml`, downloaded over HTTPS from GitHub.
 
 ## Architecture
 

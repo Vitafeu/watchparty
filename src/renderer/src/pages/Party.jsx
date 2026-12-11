@@ -244,6 +244,7 @@ function Members ({ party }) {
   const { t } = useStore()
   const vs = useVoice()
 
+  const myVersion = party.members.find((m) => m.me)?.version
   // Volumes chosen in an earlier session follow the nickname
   const ids = party.members.map((m) => m.id + m.name).join()
   useEffect(() => {
@@ -291,6 +292,9 @@ function Members ({ party }) {
                 {m.host && <span className="tag" style={{ color: 'var(--warn)' }}>{t('party.host')}</span>}
                 {m.me && <span className="tag">{t('party.you')}</span>}
                 {!m.me && vs.volumes?.[m.id] === 0 && <span className="tag" title={t('voice.mutedForYou')}><IconVolumeOff width={12} height={12} /></span>}
+                {!m.me && m.version !== undefined && m.version !== myVersion && (
+                  <span className="tag warn-tag" title={t('party.versionTag', { mine: myVersion ?? '?' })}>v{m.version ?? '?'}</span>
+                )}
               </div>
               <Progress value={pct} ok={m.phase === 'done'} />
             </div>

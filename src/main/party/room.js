@@ -69,9 +69,13 @@ export function warmUp () {
  * @fires Room#voice `(peer, datagram)` for every voice packet received.
  */
 export class Room extends EventEmitter {
-  constructor () {
+  /**
+   * @param {{ version?: string|null }} [opts] Version of the app, told to the other members.
+   */
+  constructor ({ version = null } = {}) {
     super()
-    this.peers = new Map() // id -> { id, name, host, ip, conn }
+    this.version = version
+    this.peers = new Map() // id -> { id, name, host, ip, conn, version }
     this.announced = false
     this.status = null
     this.t0 = Date.now()
@@ -228,7 +232,7 @@ export class Room extends EventEmitter {
       this.#emitPeers()
     })
 
-    this.#send(peer, { t: 'hello', name: this.name, host: this.host })
+    this.#send(peer, { t: 'hello', name: this.name, host: this.host, v: this.version })
     this.#emitPeers()
   }
 
@@ -243,6 +247,7 @@ export class Room extends EventEmitter {
     if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return
     if (msg.t === 'hello') {
       peer.name = cleanText(msg.name, 32) || peer.id.slice(0, 6)
+      peer.version = typeof msg.v === 'string' && /^\d+\.\d+\.\d+[\w.+-]{0,20}$/.test(msg.v) ? msg.v : null
       // msg.host is ignored: only the public key counts
       this.#emitPeers()
     } else if (msg.t === 'chat') {
@@ -320,8 +325,8 @@ export class Room extends EventEmitter {
   #emitPeers () {
     this.#updateStatus()
     const list = [
-      { id: this.myId, name: this.name + ' (me)', host: this.host },
-      ...[...this.peers.values()].map(({ id, name, host }) => ({ id, name, host }))
+      { id: this.myId, name: this.name + ' (me)', host: this.host, version: this.version },
+      ...[...this.peers.values()].map(({ id, name, host, version }) => ({ id, name, host, version }))
     ]
     this.emit('peers', list)
   }

@@ -16,6 +16,7 @@ import { Overlay } from './player/overlay.js'
 import { SoloPlayback } from './player/solo.js'
 import { WatchHistory } from './services/history.js'
 import { SeriesUpdates } from './services/updates.js'
+import { Updater } from './services/updater.js'
 import { PartyController } from './party/controller.js'
 import { warmUp } from './party/room.js'
 import { createMainWindow } from './window.js'
@@ -136,7 +137,7 @@ app.whenReady().then(async () => {
   const player = new MpvPlayer({ fullscreen: () => settings.get().prefs.fullscreen !== false })
   const overlay = new Overlay(player)
   const history = new WatchHistory().load()
-  const party = new PartyController({ settings, library, downloads, sources, player, history, overlay })
+  const party = new PartyController({ settings, library, downloads, sources, player, history, overlay, version: app.getVersion() })
   const solo = new SoloPlayback({ player, library, history, overlay, inParty: () => party.active })
   // Positions are recorded while the player plays, solo or in a room
   player.on('state', (s) => history.update(s))
@@ -176,12 +177,16 @@ app.whenReady().then(async () => {
     }
   })
   updates.start()
+  // New versions of the app (GitHub releases)
+  const updater = new Updater()
+  updater.on('change', (s) => send('update', s))
+  updater.start()
   player.on('state', (s) => send('player', { open: true, ...s }))
   player.on('close', () => send('player', { open: false }))
   player.on('error', (e) => send('toast', { kind: 'error', text: e }))
 
   registerIpc({
-    settings, library, downloads, sources, tmdb, party, player, history, solo, updates, getWin,
+    settings, library, downloads, sources, tmdb, party, player, history, solo, updates, updater, getWin,
     // The interface takes the invitation once (it only prefills the code: joining stays a click)
     takeInvite: () => {
       const c = pendingInvite

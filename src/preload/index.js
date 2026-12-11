@@ -21,7 +21,7 @@ async function call (channel, ...args) {
 }
 
 // Events the interface may subscribe to
-const EVENTS = new Set(['settings', 'library', 'downloads', 'party', 'player', 'toast', 'voice', 'history', 'reaction', 'updates', 'invite'])
+const EVENTS = new Set(['settings', 'library', 'downloads', 'party', 'player', 'toast', 'voice', 'history', 'reaction', 'updates', 'invite', 'update'])
 
 contextBridge.exposeInMainWorld('api', {
   /** App version, screen, external links (known sites only). */
@@ -106,6 +106,12 @@ contextBridge.exposeInMainWorld('api', {
     queueRemove: (id) => call('party:queueRemove', id),
     queueMove: (id, dir) => call('party:queueMove', id, dir),
     queuePlay: (id) => call('party:queuePlay', id)
+  },
+  /** New versions of the app. */
+  update: {
+    state: () => call('update:state'),
+    check: () => call('update:check'),
+    install: () => call('update:install')
   },
   /** New episodes of the series in My list. */
   updates: {

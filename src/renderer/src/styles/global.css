@@ -883,3 +883,14 @@ body::after {
 .keys { border-collapse: collapse; font-size: 13.5px; }
 .keys td { padding: 6px 14px 6px 0; vertical-align: middle; }
 .keys td:first-child { white-space: nowrap; }
+
+/* ---------- App updates ---------- */
+.update-mini {
+  position: relative; display: flex; flex-direction: column; gap: 8px; margin: 0 10px 10px; padding: 10px 12px;
+  border-radius: var(--r-control); background: var(--velvet-deep); border: 1px solid var(--curtain); font-size: 12.5px;
+}
+.update-mini b { color: var(--beam); font-weight: 600; }
+.update-bar { display: block; height: 3px; border-radius: 2px; background: var(--curtain); overflow: hidden; }
+.update-bar i { display: block; height: 100%; background: var(--beam); transition: width 0.4s var(--dimmer); }
+.tag.warn-tag { color: var(--alarm); border-color: rgba(232, 112, 92, 0.4); }
+.update-mini .btn { white-space: normal; justify-content: center; }

@@ -2,7 +2,8 @@
   "name": "watchparty",
   "version": "0.2.0",
   "private": true,
-  "description": "Find, download and watch movies, alone or in a synchronized P2P watch party",
+  "description": "Find, download and watch movies and series, alone or together in a synchronized P2P room",
+  "author": "Vitafeu",
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
@@ -12,8 +13,10 @@
     "test": "node --test test/*.test.js",
     "reset": "node scripts/reset-data.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
-    "dist:linux": "node scripts/check-vendor.mjs linux && electron-vite build && electron-builder --linux",
-    "dist:win": "node scripts/check-vendor.mjs win && electron-vite build && electron-builder --win"
+    "dist:linux": "node scripts/check-vendor.mjs linux && electron-vite build && electron-builder --linux --publish never",
+    "dist:win": "node scripts/check-vendor.mjs win && electron-vite build && electron-builder --win --publish never",
+    "release:linux": "node scripts/check-vendor.mjs linux && electron-vite build && electron-builder --linux --publish always",
+    "release:win": "node scripts/check-vendor.mjs win && electron-vite build && electron-builder --win --publish always"
   },
   "build": {
     "appId": "ch.vitafeu.watchparty",
@@ -32,6 +35,14 @@
         "schemes": [
           "watchparty"
         ]
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Vitafeu",
+        "repo": "watchparty",
+        "releaseType": "draft"
       }
     ],
     "extraResources": [
@@ -61,7 +72,8 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "WatchParty-Setup-${version}.${ext}"
     },
     "electronFuses": {
       "runAsNode": false,
@@ -75,6 +87,7 @@
   "license": "ISC",
   "dependencies": {
     "cheerio": "^1.2.0",
+    "electron-updater": "^6.8.11",
     "fast-xml-parser": "^5.12.1",
     "hyperdht": "^6.37.0",
     "hyperswarm": "^4.17.2",
@@ -90,5 +103,9 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "vite": "^8.4.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Vitafeu/watchparty.git"
   }
 }

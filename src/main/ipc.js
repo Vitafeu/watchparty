@@ -67,10 +67,10 @@ function movieArg (m = {}) {
  * Each handler answers `{ ok: true, data }` or `{ ok: false, error }` (readable message),
  * which the preload script turns back into a value or an exception.
  *
- * @param {object} ctx Services: `settings`, `library`, `downloads`, `sources`, `tmdb`, `party`, `player`, `history`, `solo`, `updates`, `takeInvite()` and `getWin()`.
+ * @param {object} ctx Services: `settings`, `library`, `downloads`, `sources`, `tmdb`, `party`, `player`, `history`, `solo`, `updates`, `updater`, `takeInvite()` and `getWin()`.
  */
 export function registerIpc (ctx) {
-  const { settings, library, downloads, sources, tmdb, party, player, history, solo, updates, takeInvite, getWin } = ctx
+  const { settings, library, downloads, sources, tmdb, party, player, history, solo, updates, updater, takeInvite, getWin } = ctx
 
   // Only the app page, in the main window, may call the main process
   const devUrl = process.env.ELECTRON_RENDERER_URL
@@ -311,6 +311,11 @@ export function registerIpc (ctx) {
   handle('party:queueRemove', (id) => party.queueRemove(str(id, 40)))
   handle('party:queueMove', (id, dir) => party.queueMove(str(id, 40), dir < 0 ? -1 : 1))
   handle('party:queuePlay', (id) => party.queuePlay(str(id, 40)))
+
+  // --- Updates of the app ---
+  handle('update:state', () => updater.state)
+  handle('update:check', () => updater.check())
+  handle('update:install', () => updater.install())
 
   // --- New episodes of the series in My list ---
   handle('updates:list', () => updates.list())

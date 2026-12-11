@@ -21,7 +21,7 @@ const ITEMS = [
 /** Navigation menu. */
 export default function Sidebar () {
   const { route, navigate } = useRouter()
-  const { api, downloads, party, toast, t } = useStore()
+  const { api, downloads, party, toast, update, t } = useStore()
   const active = route.name === 'movie' || route.name === 'show' ? route.params.from ?? 'home' : route.name
   const dlCount = Object.values(downloads).filter((d) => d.phase !== 'seeding').length
 
@@ -68,6 +68,27 @@ export default function Sidebar () {
           <span>
             {party.meta?.title ?? t('nav.partyWaiting')} · {t('nav.members', { count: party.members.length })}
           </span>
+        </div>
+      )}
+      {update?.status === 'ready' && (
+        <div className="update-mini">
+          <b>{t('update.ready', { version: update.version })}</b>
+          <button
+            className="btn btn-primary btn-sm"
+            title={party?.active ? t('update.restartRoom') : undefined}
+            onClick={() => {
+              if (party?.active && !window.confirm(t('update.restartRoom'))) return
+              api.update.install().catch((e) => toast('error', e.message))
+            }}
+          >
+            {t('update.restartShort')}
+          </button>
+        </div>
+      )}
+      {update?.status === 'downloading' && (
+        <div className="update-mini small">
+          <span>{t('update.downloading', { version: update.version ?? '' })}</span>
+          <i className="update-bar"><i style={{ width: `${Math.round((update.progress ?? 0) * 100)}%` }} /></i>
         </div>
       )}
       {item(['settings', IconSettings])}

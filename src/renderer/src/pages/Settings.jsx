@@ -21,6 +21,34 @@ const TMDB_LANGS = [
   ['it-IT', 'Italiano']
 ]
 
+/** Version of the app and its updates (installed app only). */
+function UpdateRow () {
+  const { api, update, toast, t } = useStore()
+  const [checking, setChecking] = useState(false)
+  if (!update) return null
+  if (update.status === 'unsupported') return <p className="small faint" style={{ marginTop: 10 }}>{t('update.unsupported')}</p>
+  const text = {
+    idle: '',
+    checking: t('update.checking'),
+    latest: t('update.latest'),
+    downloading: t('update.downloading', { version: update.version ?? '' }) + ` (${Math.round((update.progress ?? 0) * 100)} %)`,
+    ready: t('update.ready', { version: update.version }),
+    error: t('update.error', { error: update.error ?? '' })
+  }[update.status]
+  const check = async () => {
+    setChecking(true)
+    try { await api.update.check() } catch (e) { toast('error', e.message) } finally { setChecking(false) }
+  }
+  return (
+    <div className="row wrap" style={{ marginTop: 12 }}>
+      {update.status === 'ready'
+        ? <button className="btn btn-primary btn-sm" onClick={() => api.update.install()}>{t('update.restart')}</button>
+        : <button className="btn btn-sm" disabled={checking || update.status === 'checking' || update.status === 'downloading'} onClick={check}>{t('update.check')}</button>}
+      {text && <span className="small muted">{text}</span>}
+    </div>
+  )
+}
+
 /** Settings page. */
 export default function Settings () {
   const { api, settings, setSettings, info, t } = useStore()
@@ -131,6 +159,7 @@ export default function Settings () {
         <section className="card">
           <div className="card-title">{t('settings.about')}</div>
           <p className="muted">{t('settings.aboutText', { version: info?.version ?? '' })}</p>
+          <UpdateRow />
         </section>
       </div>
     </div>
