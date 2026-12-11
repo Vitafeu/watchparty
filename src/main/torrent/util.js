@@ -5,6 +5,17 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseEpisode } from '../media/release.js'
+import Torrent from 'webtorrent/lib/torrent.js'
+
+// WebTorrent 3 bug: a peer connection whose timer fires after its torrent was destroyed calls
+// `torrent._debug()`, which reads `this.client._debugId` while `client` is already null, and the
+// exception ends up in Electron's error dialog (typically at the end of a download, when the
+// torrent is closed). A destroyed torrent has nothing left to log.
+const debugLog = Torrent.prototype._debug
+Torrent.prototype._debug = function (...args) {
+  if (!this.client || this.destroyed) return
+  return debugLog.apply(this, args)
+}
 
 /** Extensions of the files that can be "the movie". */
 export const VIDEO_EXT = /\.(mkv|mp4|avi|mov|webm|m4v|ts|wmv)$/i

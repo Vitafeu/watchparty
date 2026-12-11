@@ -123,3 +123,11 @@ test('series: the episodes already complete on disk stay in the library after a 
   for (const f of pack.files) f.progress = 0
   assert.deepEqual(pickFiles(pack, { season: 1, episode: null }).files.map((f) => f.name), ['Show.S01E01.mkv', 'Show.S01E02.mkv', 'Show.S01E03.mkv'])
 })
+
+test('a destroyed torrent can still be asked to log (WebTorrent timer after close)', async () => {
+  const { default: Torrent } = await import('webtorrent/lib/torrent.js')
+  const t = Object.create(Torrent.prototype)
+  t.client = null
+  t.destroyed = true
+  assert.doesNotThrow(() => t._debug('wire timeout (%s)', '1.2.3.4:5'))
+})
