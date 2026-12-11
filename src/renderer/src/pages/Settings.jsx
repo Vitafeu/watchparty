@@ -83,6 +83,24 @@ export default function Settings () {
               checked={prefs.fullscreen !== false}
               onChange={(v) => save({ prefs: { fullscreen: v } })}
             />
+            {info?.discord && (
+              <>
+                <Toggle
+                  title={t('settings.discord')}
+                  hint={t('settings.discordHint')}
+                  checked={prefs.discord === true}
+                  onChange={(v) => save({ prefs: { discord: v } })}
+                />
+                {prefs.discord && (
+                  <Toggle
+                    title={t('settings.discordTitle')}
+                    hint={t('settings.discordTitleHint')}
+                    checked={prefs.discordTitle !== false}
+                    onChange={(v) => save({ prefs: { discordTitle: v } })}
+                  />
+                )}
+              </>
+            )}
           </div>
         </section>
 
@@ -163,6 +181,11 @@ export default function Settings () {
           <div className="card-title">{t('settings.about')}</div>
           <p className="muted">{t('settings.aboutText', { version: info?.version ?? '' })}</p>
           <UpdateRow />
+          {info && (
+            <p className={'small' + (info.sandbox ? ' faint' : '')} style={{ marginTop: 10, color: info.sandbox ? undefined : 'var(--alarm)' }}>
+              {info.sandbox ? t('settings.sandboxOn') : t('settings.sandboxOff')}
+            </p>
+          )}
         </section>
       </div>
     </div>

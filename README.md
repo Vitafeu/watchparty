@@ -196,12 +196,31 @@ scripts/                     mpv build, check of the bundled binaries, translati
 
 ## Security
 
-- Every page runs in the Chromium sandbox, with context isolation and no Node access. Only the app page in the main window can call the main process, and every input is validated there.
+- Every page runs in the Chromium sandbox, with context isolation and no Node access. In the Linux AppImage, the
+  sandbox needs unprivileged user namespaces: the launcher checks for them and only turns the sandbox off on a
+  system without them (Settings > About tells which). If the AppImage does not start on your distribution, run it
+  with `--no-sandbox`. Only the app page in the main window can call the main process, and every input is validated there.
 - Secrets (TMDB key, API keys) are encrypted with the system keychain (safeStorage) and never sent to the interface.
 - Watch Together: the room code contains a fingerprint of the host's public key, so guests recognize the real host; another member cannot pose as the host. Messages are size- and rate-limited.
 - Torrents: magnet links are reduced to their info hash, name and trackers; a torrent that would overwrite existing files, has a hidden name or contains no video is refused before anything is written; deleting a movie only deletes the torrent's own files.
 - Links from sources cannot point to devices on the local network (except the source's own server, e.g. a local Prowlarr).
 - mpv's command socket is private and randomly named. Installers are built with hardened Electron fuses.
+
+## Discord Rich Presence
+
+If you turn it on (Settings > General, off by default), your Discord profile shows what you watch, alone or in
+Watch Together, with the poster and the time left; "Show the title and the poster" can be turned off to only
+show "Watching a movie". The app talks to the Discord app of the computer through its local socket; nothing is
+sent anywhere else.
+
+It needs the id of a Discord application, which is public (not a secret):
+
+1. On the [Discord Developer Portal](https://discord.com/developers/applications), *New Application*, named
+   `WatchParty` (this name is the one shown on the profile).
+2. Copy the *Application ID* and paste it in `DISCORD_CLIENT_ID` in `src/main/services/discord.js` (or set the
+   `WATCHPARTY_DISCORD_CLIENT_ID` variable while developing). Nothing else is needed: the images are given by URL.
+
+Without an id, the option does not appear in the settings.
 
 ## Series
 

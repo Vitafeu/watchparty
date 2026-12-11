@@ -14,6 +14,7 @@ import { parseRelease } from './media/release.js'
 import { openVisible } from './services/http.js'
 import { normalizeUrl } from './sources/html/detect.js'
 import { t } from './i18n.js'
+import { DiscordPresence } from './services/discord.js'
 
 const EDIT_CMDS = new Set(['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'])
 const HASH_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/
@@ -114,6 +115,8 @@ export function registerIpc (ctx) {
     return {
       version: app.getVersion(),
       platform: process.platform,
+      sandbox: !app.commandLine.hasSwitch('no-sandbox'),
+      discord: DiscordPresence.available,
       screen: scr,
       target: targetResolution(scr, settings.get().prefs.maxResolution),
       tmdb: tmdb.enabled

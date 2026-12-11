@@ -64,6 +64,9 @@
       ],
       "icon": "build/icon.png"
     },
+    "appImage": {
+      "executableArgs": []
+    },
     "win": {
       "target": "nsis",
       "extraResources": [

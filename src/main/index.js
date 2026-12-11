@@ -17,6 +17,7 @@ import { SoloPlayback } from './player/solo.js'
 import { WatchHistory } from './services/history.js'
 import { SeriesUpdates } from './services/updates.js'
 import { Updater } from './services/updater.js'
+import { DiscordPresence } from './services/discord.js'
 import { PartyController } from './party/controller.js'
 import { warmUp } from './party/room.js'
 import { createMainWindow } from './window.js'
@@ -45,9 +46,12 @@ process.on('uncaughtException', (err) => {
 // Windows: notifications need the id of the app
 if (process.platform === 'win32') app.setAppUserModelId('ch.vitafeu.watchparty')
 
-// Every page and helper process runs in the Chromium sandbox
-// (unless explicitly disabled with --no-sandbox, e.g. in a container running as root)
-if (!app.commandLine.hasSwitch('no-sandbox')) app.enableSandbox()
+// Every page and helper process runs in the Chromium sandbox, unless it was turned off with
+// --no-sandbox: in a container running as root, or by the AppImage launcher on a Linux system
+// without user namespaces (the only way the sandbox can work in an AppImage)
+const SANDBOX = !app.commandLine.hasSwitch('no-sandbox')
+if (SANDBOX) app.enableSandbox()
+console.log('[main] Chromium sandbox:', SANDBOX ? 'on' : 'off (--no-sandbox)')
 
 // Rules shared by every page: no new window, no <webview>, and only http(s) for the
 // source windows (no file://, and no protocol that would launch another application)
@@ -177,6 +181,8 @@ app.whenReady().then(async () => {
     }
   })
   updates.start()
+  // What the user watches, on their Discord profile (if turned on)
+  new DiscordPresence({ settings, player, party, solo, library }).start()
   // New versions of the app (GitHub releases)
   const updater = new Updater()
   updater.on('change', (s) => send('update', s))

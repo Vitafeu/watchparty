@@ -3,6 +3,16 @@
 All notable changes to WatchParty. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Discord Rich Presence (off by default): what you watch, alone or in Watch Together, on your Discord profile,
+  with or without the title. Needs the id of a Discord application (see the README).
+
+### Security
+- Linux AppImage: the Chromium sandbox is now on wherever the system allows it (user namespaces); the launcher
+  only turns it off on systems without them. Settings > About shows whether it is on.
+
 ## [0.3.3] - 2026-12-11
 
 ### Changed
