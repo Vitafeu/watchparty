@@ -4,6 +4,7 @@
 
 import { BrowserWindow, session } from 'electron'
 import path from 'node:path'
+import icon from '../../resources/icon.png?asset'
 
 // Folder of out/main once built
 const here = import.meta.dirname
@@ -33,9 +34,11 @@ export function createMainWindow () {
     minWidth: 980,
     minHeight: 640,
     show: false,
-    backgroundColor: '#0a0b10',
+    backgroundColor: '#160c10',
     autoHideMenuBar: true,
     title: 'WatchParty',
+    // Windows takes the icon of the .exe; Linux needs it on the window
+    icon,
     webPreferences: {
       preload: path.join(here, '../preload/index.cjs'),
       contextIsolation: true,

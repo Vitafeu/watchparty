@@ -22,10 +22,12 @@
     "appId": "ch.vitafeu.watchparty",
     "productName": "WatchParty",
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "build"
     },
     "files": [
       "out/**/*",
+      "resources/**/*",
       "package.json"
     ],
     "npmRebuild": false,
@@ -59,7 +61,8 @@
           "from": "vendor/mpv-linux",
           "to": "mpv"
         }
-      ]
+      ],
+      "icon": "build/icon.png"
     },
     "win": {
       "target": "nsis",
@@ -68,7 +71,8 @@
           "from": "vendor/mpv-win",
           "to": "mpv"
         }
-      ]
+      ],
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
