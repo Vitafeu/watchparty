@@ -1,10 +1,103 @@
 # WatchParty
 
+> [!CAUTION]
+> ## ⚠️ Vibe-coded app: use it at your own risk
+>
+> **This whole application was written by "vibe coding", that is, mostly generated with an AI assistant.**
+> It has not been audited by a security professional. It downloads files from peer-to-peer networks, opens
+> direct connections between computers and runs a media player on what it downloads.
+>
+> **The author takes no responsibility for the security risks, the damage or the legal consequences that
+> using it may bring. You use it entirely at your own risk.** The code is public: you are free (and
+> encouraged) to read it and check its security yourself before installing it.
+
 Desktop app (Windows, Linux) to find movies and series, download them in the best quality for your screen, and watch them alone or in a synchronized P2P room (Watch Together). Everyone has their own copy: no server, no lag.
 
 WatchParty provides no content. Users add their own sources and remain responsible for their legality.
 
 The interface is available in English, French, German and Spanish (chosen on first launch, and in the settings).
+
+## Installation guide
+
+### 1. Install WatchParty
+
+**From a release (recommended).** Download the installer from the
+[Releases](https://github.com/Vitafeu/watchparty/releases) page:
+
+- **Windows**: `WatchParty Setup x.y.z.exe`. The installer is not signed, so Windows SmartScreen may show
+  "Windows protected your PC": click *More info*, then *Run anyway* (only for a file downloaded from this page).
+- **Linux**: `WatchParty-x.y.z.AppImage`. Make it executable (`chmod +x WatchParty-*.AppImage`), then run it.
+
+The mpv player is bundled with the installers: there is nothing else to install.
+
+**From the source code.** You need [Node.js](https://nodejs.org) 22 LTS or newer, git, and mpv installed on the
+system (development builds use the system mpv):
+
+- Windows: download mpv from [mpv.io](https://mpv.io/installation/) (or `scoop install mpv`), and make sure
+  `mpv` is in the `PATH`, or set `WATCHPARTY_MPV` to the full path of `mpv.exe`;
+- Fedora: `sudo dnf install mpv` (RPM Fusion gives the most complete codecs); Debian/Ubuntu: `sudo apt install mpv`.
+
+```bash
+git clone https://github.com/Vitafeu/watchparty.git
+cd watchparty
+npm install
+npm run dev
+```
+
+### 2. First launch
+
+The app asks for the language, the folder for your movies, your sources (you can skip this step and connect
+Prowlarr later), an optional [TMDB](https://www.themoviedb.org/settings/api) API key (posters, summaries,
+trending movies and series; free account) and your nickname for Watch Together. Everything can be changed later
+in the settings.
+
+### 3. Install Prowlarr (to search for releases)
+
+WatchParty ships with no source. The easiest way to search is [Prowlarr](https://prowlarr.com), a free indexer
+manager: you add your indexers in Prowlarr, and WatchParty searches all of them at once. Read
+[Prowlarr and sources: risks and precautions](#prowlarr-and-sources-risks-and-precautions) first.
+
+**Windows**
+
+1. Download the Windows x64 installer from [prowlarr.com](https://prowlarr.com) (or the
+   [GitHub releases](https://github.com/Prowlarr/Prowlarr/releases)). Never take it from another site.
+2. Run it and keep the default options (it installs Prowlarr as a Windows service).
+3. Open <http://localhost:9696> in a browser.
+
+**Linux**
+
+- *Debian, Ubuntu and similar*: the [Servarr install script](https://wiki.servarr.com/install-script) installs
+  Prowlarr as a systemd service (`curl -o servarr-install-script.sh https://raw.githubusercontent.com/Servarr/Wiki/master/servarr/servarr-install-script.sh`
+  then `sudo bash servarr-install-script.sh`, and choose Prowlarr). Read the script before running it with `sudo`.
+- *Any distribution (Fedora included)*: the manual installation of the
+  [Servarr wiki](https://wiki.servarr.com/prowlarr/installation/linux), or a container, for instance with Podman
+  or Docker, listening on this computer only:
+
+  ```bash
+  mkdir -p ~/.config/prowlarr
+  podman run -d --name prowlarr -p 127.0.0.1:9696:9696 \
+    -v ~/.config/prowlarr:/config:Z -e PUID=$(id -u) -e PGID=$(id -g) \
+    --restart unless-stopped lscr.io/linuxserver/prowlarr:latest
+  ```
+
+- Then open <http://localhost:9696>.
+
+**Set up Prowlarr**
+
+1. On the first visit, create the login (*Authentication*: Forms, with a strong password). Keep it enabled.
+2. *Indexers > Add Indexer*: add the indexers you want to use (prefer those with legal content, see the
+   precautions below). Test each one.
+3. In WatchParty: *Settings > Movie sources > Connect Prowlarr*. If Prowlarr runs on this computer,
+   WatchParty finds its address and API key in its `config.xml` by itself. Otherwise (other computer, or a file
+   it cannot read), it asks for the address and the API key, found in Prowlarr under *Settings > General > API Key*.
+
+You can also add a website or a Torznab feed directly in *Settings > Movie sources*, without Prowlarr.
+
+### 4. Watch together
+
+One person creates a room in *Watch Together* and sends the room code (or the invitation link) to the others.
+Everyone needs WatchParty, ideally in the same version. The room connects directly between computers; on some
+networks (strict NAT, some company or school networks), a connection may fail.
 
 ## Commands
 
