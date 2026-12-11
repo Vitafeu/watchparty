@@ -192,9 +192,37 @@ export class MpvPlayer extends EventEmitter {
     return this.#applyLock()
   }
 
-  /** Closes mpv. */
+  /**
+   * Closes mpv. It is asked to quit over its IPC socket first: the process started may only
+   * be a launcher (the `mpv.exe` shim of Scoop or Chocolatey on Windows, for instance) that
+   * would survive a plain kill while the real player stays open. If mpv does not exit within
+   * 1.5 s, its whole process tree is killed.
+   */
   quit () {
-    this.proc?.kill()
+    const proc = this.proc
+    if (!proc) return
+    this.closing = proc // closed on purpose: its exit code is not an error
+    if (this.sock) this.command('quit').catch(() => {})
+    const timer = setTimeout(() => {
+      if (this.proc === proc) this.#forceKill(proc)
+    }, this.sock ? 1500 : 0)
+    proc.once('exit', () => clearTimeout(timer))
+  }
+
+  /**
+   * Kills mpv and any process it started.
+   *
+   * @param {import('node:child_process').ChildProcess} proc mpv process.
+   */
+  #forceKill (proc) {
+    console.log('[mpv] not closed in time: killing it')
+    if (process.platform === 'win32' && proc.pid) {
+      // /T: the child processes too (the real mpv behind a launcher)
+      const k = spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      k.on('error', () => proc.kill())
+    } else {
+      proc.kill()
+    }
   }
 
   /**
@@ -312,11 +340,13 @@ export class MpvPlayer extends EventEmitter {
 
     proc.on('exit', (code, signal) => {
       if (this.proc !== proc) return
-      // Closed on purpose (signal) or normally (code 0): nothing to report
-      if (!signal && code !== 0) {
-        this.emit('error', t('player.exited', { code }) + '\n' + (tail.join('\n') || t('player.noMessage')))
-      } else if (!this.sock && !signal) {
-        this.emit('error', t('player.exitedEarly') + '\n' + (tail.join('\n') || t('player.noMessage')))
+      // Closed on purpose (quit, signal) or normally (code 0): nothing to report
+      if (this.closing !== proc) {
+        if (!signal && code !== 0) {
+          this.emit('error', t('player.exited', { code }) + '\n' + (tail.join('\n') || t('player.noMessage')))
+        } else if (!this.sock && !signal) {
+          this.emit('error', t('player.exitedEarly') + '\n' + (tail.join('\n') || t('player.noMessage')))
+        }
       }
       this.#cleanup()
     })

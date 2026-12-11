@@ -123,6 +123,7 @@ export class PartyController extends EventEmitter {
     })
     this.player.on('close', () => {
       const was = this.myWatching
+      this.pendingLoad = false
       this.#setWatching(false)
       // Auto-close: when the host closes its player, everyone's closes
       if (was && !this.switching && this.room?.host && this.options.autoClose) this.room.broadcast({ t: 'close' })
@@ -142,6 +143,7 @@ export class PartyController extends EventEmitter {
     this.myState = idleState()
     this.myWatching = false
     this.resumeAfter = false // reopen the player once the new episode is everywhere
+    this.pendingLoad = false // load the next episode in the open player once it is here
     this.switching = false // the player is closed by a change of media, not by the user
     this.summary = { allDone: false, allFull: false, done: 0, total: 1, hasTorrent: false }
     this.lastProgSent = { at: 0, phase: null, ih: null }
@@ -353,6 +355,16 @@ export class PartyController extends EventEmitter {
    */
   #onTorrentUpdate (u) {
     this.readyPath = u.phase === 'done' ? u.path : null
+    // New episode of the series being watched: load it in the open player
+    if (this.pendingLoad && this.readyPath) {
+      this.pendingLoad = false
+      if (this.player.isOpen) {
+        this.sync?.reset()
+        this.player.open(this.readyPath, { title: this.#title() }).catch((e) => this.#error(e))
+      } else {
+        this.#setWatching(false)
+      }
+    }
     this.myState = {
       ih: u.infoHash ?? this.myState.ih,
       phase: u.phase,
@@ -544,13 +556,24 @@ export class PartyController extends EventEmitter {
     }
     // Season party: episode watched first (null = the first one of the season)
     clean.ep = clean.want && !clean.want.episode && validEp(msg.ep) ? msg.ep : null
+    // Another episode of the same series while watching: the open player switches to it as
+    // soon as its file is here. Another movie: the player closes, and the new one downloads.
+    const prev = this.currentSource
+    const sameShow = !!prev && prev.meta?.mediaType === 'tv' && meta?.mediaType === 'tv' &&
+      (clean.ih === prev.ih || (meta.tmdbId != null && meta.tmdbId === prev.meta.tmdbId))
     this.currentSource = clean
     this.readyPath = null
     this.lastTorrent = null
     this.error = null
     this.resumeAfter = false
-    // Another movie: the player closes everywhere, and the new movie is downloaded
-    this.#quitForSwitch()
+    this.pendingLoad = false
+    if (sameShow && this.myWatching && this.player.isOpen) {
+      this.pendingLoad = true
+      this.sync?.reset()
+      this.player.setPause(true).catch(() => {})
+    } else {
+      this.#quitForSwitch()
+    }
     this.myState = { ...idleState(), ih: clean.ih, phase: 'metadata' }
     this.#broadcastProgress(true)
     this.#evaluate()
@@ -565,6 +588,7 @@ export class PartyController extends EventEmitter {
       await this.torrents.start(source, { dir, want: clean.want, episode: clean.ep })
     } catch (e) {
       this.currentSource = null
+      this.pendingLoad = false
       this.myState = idleState()
       this.#broadcastProgress(true)
       this.#evaluate()
