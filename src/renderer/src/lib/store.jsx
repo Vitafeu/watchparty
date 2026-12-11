@@ -28,6 +28,8 @@ export function StoreProvider ({ children }) {
   const [updates, setUpdates] = useState([])
   const [invite, setInvite] = useState(null)
   const [update, setUpdate] = useState(null)
+  // The user accepted the update: it installs (restart) as soon as it is downloaded
+  const [updateAccepted, setUpdateAccepted] = useState(false)
   const toastId = useRef(0)
 
   // Interface language (English until the settings are loaded)
@@ -81,8 +83,8 @@ export function StoreProvider ({ children }) {
   }, [party?.active])
 
   const value = useMemo(
-    () => ({ api, t, lang, settings, setSettings, info, refreshInfo, library, downloads, party, player, toasts, toast, history, updates, invite, setInvite, update }),
-    [t, lang, settings, info, refreshInfo, library, downloads, party, player, toasts, toast, history, updates, invite, update]
+    () => ({ api, t, lang, settings, setSettings, info, refreshInfo, library, downloads, party, player, toasts, toast, history, updates, invite, setInvite, update, updateAccepted, setUpdateAccepted }),
+    [t, lang, settings, info, refreshInfo, library, downloads, party, player, toasts, toast, history, updates, invite, update, updateAccepted]
   )
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>
 }

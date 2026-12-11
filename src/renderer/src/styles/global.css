@@ -894,3 +894,7 @@ body::after {
 .update-bar i { display: block; height: 100%; background: var(--beam); transition: width 0.4s var(--dimmer); }
 .tag.warn-tag { color: var(--alarm); border-color: rgba(232, 112, 92, 0.4); }
 .update-mini .btn { white-space: normal; justify-content: center; }
+.update-notes {
+  max-height: 30vh; overflow-y: auto; margin: 0; padding: 12px 14px; border-radius: var(--r-control);
+  background: var(--velvet-deep); color: var(--dust); font: inherit; font-size: 13px; line-height: 1.55; white-space: pre-wrap;
+}

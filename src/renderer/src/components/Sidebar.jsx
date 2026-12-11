@@ -21,7 +21,7 @@ const ITEMS = [
 /** Navigation menu. */
 export default function Sidebar () {
   const { route, navigate } = useRouter()
-  const { api, downloads, party, toast, update, t } = useStore()
+  const { api, downloads, party, toast, update, setUpdateAccepted, t } = useStore()
   const active = route.name === 'movie' || route.name === 'show' ? route.params.from ?? 'home' : route.name
   const dlCount = Object.values(downloads).filter((d) => d.phase !== 'seeding').length
 
@@ -82,6 +82,14 @@ export default function Sidebar () {
             }}
           >
             {t('update.restartShort')}
+          </button>
+        </div>
+      )}
+      {update?.status === 'available' && (
+        <div className="update-mini">
+          <b>{t('update.availableShort', { version: update.version })}</b>
+          <button className="btn btn-primary btn-sm" onClick={() => { setUpdateAccepted(true); api.update.download().catch((e) => toast('error', e.message)) }}>
+            {t('update.now')}
           </button>
         </div>
       )}

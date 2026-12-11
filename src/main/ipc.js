@@ -315,6 +315,7 @@ export function registerIpc (ctx) {
   // --- Updates of the app ---
   handle('update:state', () => updater.state)
   handle('update:check', () => updater.check())
+  handle('update:download', () => updater.download())
   handle('update:install', () => updater.install())
 
   // --- New episodes of the series in My list ---

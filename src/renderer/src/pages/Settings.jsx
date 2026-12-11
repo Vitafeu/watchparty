@@ -23,7 +23,7 @@ const TMDB_LANGS = [
 
 /** Version of the app and its updates (installed app only). */
 function UpdateRow () {
-  const { api, update, toast, t } = useStore()
+  const { api, update, setUpdateAccepted, toast, t } = useStore()
   const [checking, setChecking] = useState(false)
   if (!update) return null
   if (update.status === 'unsupported') return <p className="small faint" style={{ marginTop: 10 }}>{t('update.unsupported')}</p>
@@ -31,6 +31,7 @@ function UpdateRow () {
     idle: '',
     checking: t('update.checking'),
     latest: t('update.latest'),
+    available: t('update.availableShort', { version: update.version }),
     downloading: t('update.downloading', { version: update.version ?? '' }) + ` (${Math.round((update.progress ?? 0) * 100)} %)`,
     ready: t('update.ready', { version: update.version }),
     error: t('update.error', { error: update.error ?? '' })
@@ -43,7 +44,9 @@ function UpdateRow () {
     <div className="row wrap" style={{ marginTop: 12 }}>
       {update.status === 'ready'
         ? <button className="btn btn-primary btn-sm" onClick={() => api.update.install()}>{t('update.restart')}</button>
-        : <button className="btn btn-sm" disabled={checking || update.status === 'checking' || update.status === 'downloading'} onClick={check}>{t('update.check')}</button>}
+        : update.status === 'available'
+          ? <button className="btn btn-primary btn-sm" onClick={() => { setUpdateAccepted(true); api.update.download().catch((e) => toast('error', e.message)) }}>{t('update.now')}</button>
+          : <button className="btn btn-sm" disabled={checking || update.status === 'checking' || update.status === 'downloading'} onClick={check}>{t('update.check')}</button>}
       {text && <span className="small muted">{text}</span>}
     </div>
   )

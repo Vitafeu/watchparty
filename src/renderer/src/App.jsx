@@ -11,6 +11,7 @@ import PlayerBar from './components/PlayerBar.jsx'
 import { Loading } from './components/ui.jsx'
 import { ContextMenuHost } from './components/ContextMenu.jsx'
 import Shortcuts from './components/Shortcuts.jsx'
+import UpdatePrompt from './components/UpdatePrompt.jsx'
 import Onboarding from './pages/Onboarding.jsx'
 import Home from './pages/Home.jsx'
 import Search from './pages/Search.jsx'
@@ -78,6 +79,7 @@ export default function App () {
       <Toasts />
       <ContextMenuHost />
       <Shortcuts />
+      <UpdatePrompt />
     </div>
   )
 }

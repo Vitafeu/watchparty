@@ -3,6 +3,13 @@
 All notable changes to WatchParty. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Updates: the app looks for a new version a few seconds after launch and asks before downloading it
+  ("Update" or "Later"), with the release notes; it then downloads it and restarts on it, unless a room or the
+  player is open. "Later" keeps a reminder in the sidebar.
+
 ## [0.3.1] - 2026-12-11
 
 ### Fixed

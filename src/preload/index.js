@@ -111,6 +111,7 @@ contextBridge.exposeInMainWorld('api', {
   update: {
     state: () => call('update:state'),
     check: () => call('update:check'),
+    download: () => call('update:download'),
     install: () => call('update:install')
   },
   /** New episodes of the series in My list. */
