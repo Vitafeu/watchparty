@@ -88,7 +88,7 @@ function DeleteModal ({ item, title, onClose, onDone }) {
 
 /**
  * Checks on disk every download of a series, to list the episodes that are already
- * complete (the rest of a season pack after a watch party on one episode, say).
+ * complete (the rest of a season pack after Watch Together on one episode, say).
  *
  * @param {object} api Preload API.
  * @param {object[]} items Downloads of the series.
@@ -101,7 +101,7 @@ async function verifyShow (api, items) {
 }
 
 /**
- * Episodes of a series in the library, by season, each with play and watch party
+ * Episodes of a series in the library, by season, each with play and Watch Together
  * buttons; downloads (an episode or a season pack) can be removed one by one.
  *
  * @param {object} props
@@ -222,7 +222,7 @@ function ShowModal ({ show, onClose }) {
 }
 
 /**
- * Details of a library movie: play, start a watch party, show in folder, remove.
+ * Details of a library movie: play, start Watch Together, show in folder, remove.
  *
  * @param {object} props
  * @param {object} props.item Library item.

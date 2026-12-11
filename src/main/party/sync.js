@@ -97,6 +97,20 @@ export class SyncManager extends EventEmitter {
     }, PING_INTERVAL);
   }
 
+  /**
+   * Another file was loaded in the open player (next episode of a season): everyone starts
+   * again from the beginning, paused. The pause and seek that mpv makes while loading are
+   * not sent to the room.
+   */
+  reset() {
+    const until = now() + 2000;
+    this.ignoreUntil = { pause: until, seek: until };
+    this.pendingSeek = false;
+    this.lastPause = true;
+    this.reference = { pos: 0, pause: true, at: now() };
+    clearTimeout(this.enforceTimer);
+  }
+
   /** Stops listening to the player and cancels every timer. */
   destroy() {
     this.player.off("pause", this.onPause);

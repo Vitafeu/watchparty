@@ -1,5 +1,5 @@
 /**
- * @file Solo downloads (outside watch parties), with a dedicated WebTorrent client on a
+ * @file Solo downloads (outside Watch Together rooms), with a dedicated WebTorrent client on a
  * random port.
  *
  * By default a finished torrent is closed at once (no sharing afterwards); this can be
@@ -187,7 +187,7 @@ export class DownloadManager extends EventEmitter {
   }
 
   /**
-   * Releases a torrent so that another client (the watch party) can take it over.
+   * Releases a torrent so that another client (Watch Together) can take it over.
    *
    * @param {string} infoHash Info hash.
    */
@@ -291,7 +291,7 @@ export class DownloadManager extends EventEmitter {
 
   /**
    * Looks on disk for every complete episode of a series download (for instance the rest
-   * of a season pack after a watch party on one episode). Each piece is checked against
+   * of a season pack after Watch Together on one episode). Each piece is checked against
    * the saved .torrent, with a client that has no network at all; nothing is downloaded.
    *
    * @param {string} infoHash Info hash of a series in the library.

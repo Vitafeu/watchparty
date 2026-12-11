@@ -1,5 +1,5 @@
 /**
- * @file Settings page: language, watch party, sources, storage, quality, TMDB and about.
+ * @file Settings page: language, Watch Together, sources, storage, quality, TMDB and about.
  */
 
 import { useState } from 'react'

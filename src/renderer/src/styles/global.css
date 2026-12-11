@@ -419,7 +419,7 @@ input[type='checkbox'] { accent-color: var(--beam); width: 16px; height: 16px; }
 .dl-title { font-weight: 600; }
 .dl-stats { display: flex; gap: 16px; flex-wrap: wrap; color: var(--dust); font-size: 12.5px; margin-top: 8px; }
 
-/* ---------- Watch party ---------- */
+/* ---------- Watch Together ---------- */
 .party-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; }
 .party-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 
@@ -771,3 +771,33 @@ body::after {
 .season-ep.on::before { display: none; }
 .season-ep.on svg { color: var(--velvet); }
 .season-ep:disabled:not(.on) { cursor: default; }
+
+/* ---------- Media picker (Watch Together) ---------- */
+.modal.wide { max-width: 860px; max-height: calc(100vh - 40px); overflow: hidden; }
+.picker-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 16px 14px;
+  overflow-y: auto; min-height: 120px; max-height: 58vh; padding: 6px; margin: -6px;
+}
+.picker-card {
+  display: flex; flex-direction: column; gap: 3px; padding: 0; border: 0; background: none;
+  color: var(--screen); font: inherit; text-align: left; cursor: pointer;
+}
+.picker-img {
+  position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 2 / 3; overflow: hidden;
+  border-radius: var(--r-print); background: var(--velvet-deep); color: var(--dust); font-size: 12px; text-align: center;
+  transition: box-shadow 0.2s, filter 0.2s; filter: saturate(0.92) brightness(0.94);
+}
+.picker-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.picker-img .pill { position: absolute; top: 6px; left: 6px; }
+.picker-card:hover .picker-img, .picker-card:focus-visible .picker-img { filter: none; box-shadow: 0 0 0 2px var(--beam), 0 0 24px rgba(244, 184, 96, 0.2); }
+.picker-card:focus-visible { outline: none; }
+.picker-card.current .picker-img { box-shadow: 0 0 0 2px var(--exit); }
+.picker-card:disabled { cursor: wait; }
+.picker-name { margin-top: 5px; font-size: 13px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-sub { color: var(--ash); font-size: 12px; }
+.picker-show { display: flex; flex-direction: column; gap: 16px; overflow-y: auto; max-height: 56vh; }
+.picker-season { display: flex; flex-direction: column; gap: 8px; }
+.picker-season-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.picker-season-head b { font-family: var(--marquee); font-size: 22px; font-weight: 800; text-transform: uppercase; color: var(--dust); }
+.picker-eps { display: flex; flex-wrap: wrap; gap: 6px; }
+.picker-eps .season-ep.on { cursor: pointer; }

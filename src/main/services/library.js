@@ -3,7 +3,7 @@
  *
  * - Quick index: `userData/library.json`.
  * - Next to the files: `<folder>/.watchparty/<infohash>/meta.json` and `source.torrent`
- *   (title, poster, magnet link, release...). This is what allows a watch party to be
+ *   (title, poster, magnet link, release...). This is what allows Watch Together to be
  *   started again on a movie already downloaded, and the library to be rebuilt if the
  *   index is lost.
  */

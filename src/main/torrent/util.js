@@ -1,5 +1,5 @@
 /**
- * @file Helpers shared by both uses of WebTorrent (solo downloads and watch party).
+ * @file Helpers shared by both uses of WebTorrent (solo downloads and Watch Together).
  */
 
 import fs from 'node:fs'
@@ -152,7 +152,7 @@ export function pickFiles (torrent, want = null) {
 
 /**
  * Episodes of a series torrent to record in the library: the files chosen for download,
- * and any other episode already complete on disk (for instance after a watch party on a
+ * and any other episode already complete on disk (for instance after Watch Together on a
  * single episode of a pack that was downloaded before).
  *
  * @param {{ files: object[], _wpTags?: Map, _wpChosen?: Set }} torrent Torrent after {@link pickFiles}.

@@ -53,14 +53,14 @@ function reasonText (t, r) {
 }
 
 /**
- * Ranked releases, with download and watch party buttons.
+ * Ranked releases, with download and Watch Together buttons.
  *
  * @param {object} props
  * @param {{ best: object|null, results: object[], hidden: object[] }} props.data Ranked releases.
  * @param {(release: object) => void} props.onDownload Starts a download.
- * @param {(release: object) => void} [props.onParty] Starts a watch party with this release.
+ * @param {(release: object) => void} [props.onParty] Starts Watch Together with this release.
  * @param {string|null} [props.busyId] Id of the release being handled.
- * @param {string} [props.partyLabel] Text of the watch party button (for a whole season, say).
+ * @param {string} [props.partyLabel] Text of the Watch Together button (for a whole season, say).
  */
 export default function ReleaseList ({ data, onDownload, onParty, busyId, partyLabel }) {
   const t = useT()
@@ -69,7 +69,7 @@ export default function ReleaseList ({ data, onDownload, onParty, busyId, partyL
   const rows = showHidden ? [...results, ...hidden] : results
   const partyText = partyLabel ?? t('release.createParty')
 
-  // Right click on a release: download, watch party, copy its name
+  // Right click on a release: download, Watch Together, copy its name
   const menu = (r) => (e) => {
     e.preventDefault()
     openMenu(e, [

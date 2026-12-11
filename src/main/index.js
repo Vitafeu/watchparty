@@ -5,7 +5,7 @@
  * The business logic lives in the imported modules.
  */
 
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import { Settings } from './services/settings.js'
 import { Library } from './services/library.js'
 import { Tmdb } from './services/tmdb.js'
@@ -20,6 +20,20 @@ import { t, setLanguage } from './i18n.js'
 
 // Single instance: the torrent ports and the mpv socket cannot be shared
 if (!app.requestSingleInstanceLock()) app.quit()
+
+// A peer that drops its connection is normal on a P2P network. Some sockets of the torrent
+// libraries (uTP in particular) report it as an error nobody listens to, which would end up
+// in Electron's "JavaScript error" dialog: those are only logged. Any other error is still
+// shown, as Electron would.
+const PEER_ERROR = /^(UTP_|ECONNRESET$|ECONNREFUSED$|EPIPE$|ETIMEDOUT$|EHOSTUNREACH$|ENETUNREACH$|EADDRNOTAVAIL$)/
+process.on('uncaughtException', (err) => {
+  const code = String(err?.code ?? err?.message ?? '')
+  if (PEER_ERROR.test(code)) return console.log('[net] peer connection error ignored:', code)
+  console.error('[main] uncaught exception:', err)
+  try {
+    dialog.showErrorBox('WatchParty', String(err?.stack ?? err))
+  } catch {}
+})
 
 // Every page and helper process runs in the Chromium sandbox
 // (unless explicitly disabled with --no-sandbox, e.g. in a container running as root)

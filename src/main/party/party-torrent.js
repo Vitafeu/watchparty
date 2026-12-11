@@ -1,5 +1,5 @@
 /**
- * @file Torrent of the watch party: a dedicated client on a fixed port (so that members
+ * @file Torrent of Watch Together: a dedicated client on a fixed port (so that members
  * can add each other as peers), cut off from the network once everyone has finished.
  */
 
@@ -9,7 +9,7 @@ import path from "node:path";
 import { destroyAsync, pickFiles, targetProblem, topLevelName, torrentFiles, episodeOf, episodeStates, completionKey } from "../torrent/util.js";
 import { t } from "../i18n.js";
 
-/** Fixed port of the watch party torrent client. */
+/** Fixed port of Watch Together torrent client. */
 export const TORRENT_PORT = 42424;
 
 /**

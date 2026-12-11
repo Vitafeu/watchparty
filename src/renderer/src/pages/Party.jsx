@@ -1,13 +1,13 @@
 /**
- * @file Watch party page: lobby (create / join), then the room.
+ * @file Watch Together page: lobby (create / join), then the room.
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { img, fmtBytes, fmtSpeed, fmtPercent, colorFor, epLabel } from '../lib/format.js'
-import { Empty, Progress, Spinner, Toggle } from '../components/ui.jsx'
-import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm, IconMic, IconMicOff, IconHeadphones, IconVolume, IconVolumeOff, IconCheck } from '../components/Icons.jsx'
+import { Empty, Modal, Progress, Spinner, Tabs, Toggle } from '../components/ui.jsx'
+import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm, IconMic, IconMicOff, IconHeadphones, IconVolume, IconVolumeOff, IconCheck, IconBack, IconUsers } from '../components/Icons.jsx'
 import { voice, SPEAKING } from '../lib/voice.js'
 import { openMenu } from '../components/ContextMenu.jsx'
 import { copyText } from '../lib/menus.jsx'
@@ -297,41 +297,204 @@ function Members ({ party }) {
   )
 }
 
-/** Host only: choose the movie (library, magnet link or .torrent file). */
-function FilmChooser () {
-  const { api, library, t } = useStore()
-  const [magnet, setMagnet] = useState('')
-  const [run, busy] = useAction()
-  // Movies, and each available episode of the series (a season pack gives several choices)
-  // Movies, then for the series each whole season (two episodes or more) and each episode
-  const ready = library.filter((it) => (it.status === 'done' && it.available) || it.episodes?.some((e) => e.available)).flatMap((it) => {
-    if (it.meta.mediaType !== 'tv') return [{ value: it.infoHash, label: it.meta.title + (it.meta.year ? ` (${it.meta.year})` : '') }]
+/**
+ * What the library holds that can be watched right away: movies, and series with their
+ * available episodes, grouped by show.
+ *
+ * @param {object[]} library Library items.
+ * @returns {Array<object>} Entries `{ kind: 'movie', key, meta, item }` or `{ kind: 'show', key, meta, items, count }`.
+ */
+function watchable (library) {
+  const out = []
+  const shows = new Map()
+  for (const it of library) {
+    if (it.meta.mediaType !== 'tv') {
+      if (it.status === 'done' && it.available) out.push({ kind: 'movie', key: it.infoHash, meta: it.meta, item: it })
+      continue
+    }
     const eps = it.episodes.filter((e) => e.available && e.episode)
-    const seasons = [...new Set(it.episodes.filter((e) => e.episode).map((e) => e.season))]
-      .filter((n) => it.episodes.filter((e) => e.season === n && e.episode).length > 1)
-    return [
-      ...seasons.map((n) => ({ value: `${it.infoHash}:${n}:0`, label: `${it.meta.title} · ${t('party.chooser.wholeSeason', { n })}` })),
-      ...eps.map((e) => ({ value: `${it.infoHash}:${e.season}:${e.episode}`, label: `${it.meta.title} ${epLabel(e.season, e.episode)}` }))
-    ]
-  })
-  const share = (value) => {
-    const [infoHash, season, episode] = value.split(':')
-    return api.party.share({ type: 'library', infoHash, want: season ? { season: Number(season), episode: Number(episode) || null } : null })
+    if (!eps.length) continue
+    const key = 'show:' + (it.meta.tmdbId ?? it.meta.title)
+    let g = shows.get(key)
+    if (!g) {
+      g = { kind: 'show', key, meta: it.meta, items: [], count: 0 }
+      shows.set(key, g)
+      out.push(g)
+    }
+    g.items.push(it)
+    g.count += eps.length
   }
+  return out.sort((a, b) => a.meta.title.localeCompare(b.meta.title))
+}
+
+/**
+ * Seasons and episodes of one series, to pick what the room watches.
+ *
+ * @param {object} props
+ * @param {{ meta: object, items: object[] }} props.show Series and its downloads.
+ * @param {(infoHash: string, want: object) => void} props.onPick Called with the download and the episode (or season).
+ * @param {object} props.party Party state (to mark what is playing).
+ */
+function PickerShow ({ show, onPick, party }) {
+  const { t } = useStore()
+  // season -> { eps: [{ infoHash, e }], pack: download holding the most episodes of it }
+  const seasons = new Map()
+  for (const it of show.items) {
+    const counts = new Map()
+    for (const e of it.episodes) {
+      if (!e.episode) continue
+      counts.set(e.season, (counts.get(e.season) ?? 0) + 1)
+      if (!e.available) continue
+      const s = seasons.get(e.season) ?? { eps: [], pack: null, packCount: 1 }
+      if (!s.eps.some((x) => x.e.episode === e.episode)) s.eps.push({ infoHash: it.infoHash, e })
+      seasons.set(e.season, s)
+    }
+    for (const [n, c] of counts) {
+      const s = seasons.get(n)
+      if (s && c > s.packCount) { s.pack = it; s.packCount = c }
+    }
+  }
+  const playing = (ih, season, episode) =>
+    party.torrent?.infoHash === ih && party.want?.season === season && (party.want.episode ?? party.episode) === episode
+  return (
+    <div className="picker-show">
+      {[...seasons.entries()].sort((a, b) => a[0] - b[0]).map(([n, s]) => (
+        <div key={n} className="picker-season">
+          <div className="picker-season-head">
+            <b>{n ? t('show.seasonN', { n }) : t('show.specials')}</b>
+            {s.pack && n > 0 && (
+              <button className="btn btn-sm btn-primary" onClick={() => onPick(s.pack.infoHash, { season: n, episode: null })}>
+                <IconUsers />{t('picker.wholeSeason')}
+              </button>
+            )}
+          </div>
+          <div className="picker-eps">
+            {s.eps.sort((a, b) => a.e.episode - b.e.episode).map(({ infoHash, e }) => (
+              <button
+                key={e.episode}
+                className={'season-ep done' + (playing(infoHash, e.season, e.episode) ? ' on' : '')}
+                title={epLabel(e.season, e.episode)}
+                onClick={() => onPick(infoHash, { season: e.season, episode: e.episode })}
+              >
+                <b>{e.episode}</b>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Host only: picks the movie or episode of the room in the library, with a search and
+ * posters (handy with a big library).
+ *
+ * @param {{ party: object, onClose: () => void }} props
+ */
+function MediaPicker ({ party, onClose }) {
+  const { api, library, t } = useStore()
+  const [run, busy] = useAction()
+  const [query, setQuery] = useState('')
+  const [kind, setKind] = useState('all')
+  const [openShow, setOpenShow] = useState(null)
+  const all = watchable(library)
+  const q = query.trim().toLowerCase()
+  const list = all.filter((x) => (kind === 'all' || (kind === 'movies') === (x.kind === 'movie')) &&
+    (!q || x.meta.title.toLowerCase().includes(q) || (x.meta.originalTitle ?? '').toLowerCase().includes(q) || String(x.meta.year ?? '').includes(q)))
+  const show = openShow && all.find((x) => x.key === openShow)
+
+  const pick = (infoHash, want = null) =>
+    run(async () => {
+      await api.party.share({ type: 'library', infoHash, want })
+      onClose()
+    })
+
+  return (
+    <Modal onClose={onClose} wide>
+      {show
+        ? (
+          <>
+            <div className="row">
+              <button className="btn btn-ghost btn-sm" onClick={() => setOpenShow(null)}><IconBack />{t('common.back')}</button>
+            </div>
+            <div className="film-card" style={{ gridTemplateColumns: '90px 1fr' }}>
+              <div className="thumb">{show.meta.posterPath && <img src={img(show.meta.posterPath, 'w185')} alt="" />}</div>
+              <div>
+                <h3>{show.meta.title}</h3>
+                <div className="muted small" style={{ marginTop: 4 }}>{t('picker.episodes', { count: show.count })}</div>
+              </div>
+            </div>
+            <PickerShow show={show} party={party} onPick={(ih, want) => !busy && pick(ih, want)} />
+          </>
+          )
+        : (
+          <>
+            <h3>{t('picker.title')}</h3>
+            <div className="row wrap">
+              <input
+                className="input grow"
+                autoFocus
+                placeholder={t('picker.search')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || list.length !== 1) return
+                  if (list[0].kind === 'movie') pick(list[0].item.infoHash)
+                  else setOpenShow(list[0].key)
+                }}
+              />
+              <Tabs value={kind} onChange={setKind} items={[['all', t('picker.all')], ['movies', t('picker.movies')], ['shows', t('picker.shows')]]} />
+            </div>
+            {!all.length && <Empty icon={IconLibrary}>{t('picker.empty')}</Empty>}
+            {all.length > 0 && !list.length && <p className="muted">{t('picker.none')}</p>}
+            <div className="picker-grid">
+              {list.map((x) => {
+                const current = x.kind === 'movie' ? party.torrent?.infoHash === x.item.infoHash : x.items.some((it) => it.infoHash === party.torrent?.infoHash)
+                return (
+                  <button
+                    key={x.key}
+                    className={'picker-card' + (current ? ' current' : '')}
+                    disabled={busy}
+                    onClick={() => (x.kind === 'movie' ? pick(x.item.infoHash) : setOpenShow(x.key))}
+                  >
+                    <span className="picker-img">
+                      {x.meta.posterPath ? <img src={img(x.meta.posterPath, 'w185')} alt="" loading="lazy" /> : <span>{x.meta.title}</span>}
+                      {current && <span className="pill accent">{t('picker.current')}</span>}
+                    </span>
+                    <span className="picker-name">{x.meta.title}</span>
+                    <span className="picker-sub">{x.kind === 'show' ? t('picker.episodes', { count: x.count }) : x.meta.year ?? ''}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </>
+          )}
+    </Modal>
+  )
+}
+
+/**
+ * Host only: choose the media (library, magnet link or .torrent file).
+ *
+ * @param {{ party: object }} props Party state.
+ */
+function FilmChooser ({ party }) {
+  const { api, t } = useStore()
+  const [magnet, setMagnet] = useState('')
+  const [picking, setPicking] = useState(false)
+  const [run, busy] = useAction()
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {ready.length > 0 && (
-        <select className="input" defaultValue="" onChange={(e) => e.target.value && run(() => share(e.target.value))}>
-          <option value="" disabled>{t('party.chooser.fromLibrary')}</option>
-          {ready.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      )}
+      <button className="btn btn-primary" style={{ alignSelf: 'flex-start' }} onClick={() => setPicking(true)}><IconLibrary />{t('picker.button')}</button>
+      <div className="small faint">{t('picker.other')}</div>
       <form className="row" onSubmit={(e) => { e.preventDefault(); run(() => api.party.share({ type: 'magnet', magnet })) }}>
-        <input className="input" placeholder={ready.length ? t('party.chooser.orMagnet') : t('party.chooser.magnet')} value={magnet} onChange={(e) => setMagnet(e.target.value)} spellCheck={false} />
+        <input className="input" placeholder={t('party.chooser.magnet')} value={magnet} onChange={(e) => setMagnet(e.target.value)} spellCheck={false} />
         <button className="btn" disabled={!magnet.trim() || busy}><IconLink />{t('party.chooser.start')}</button>
       </form>
       <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => run(() => api.party.pickTorrent())}>{t('party.chooser.torrentFile')}</button>
+      {picking && <MediaPicker party={party} onClose={() => setPicking(false)} />}
     </div>
   )
 }
@@ -474,12 +637,12 @@ function Room ({ party }) {
                   </div>
                 </div>
                 )
-              : party.isHost ? <FilmChooser /> : <Empty icon={IconFilm}>{t('party.noFilmYet')}</Empty>}
+              : party.isHost ? <FilmChooser party={party} /> : <Empty icon={IconFilm}>{t('party.noFilmYet')}</Empty>}
             {party.meta && party.season && <SeasonEpisodes party={party} />}
-            {party.meta && party.isHost && !s.allDone && (
+            {party.meta && party.isHost && (
               <details style={{ marginTop: 14 }}>
                 <summary className="small muted" style={{ cursor: 'pointer' }}>{t('party.changeFilm')}</summary>
-                <div style={{ marginTop: 10 }}><FilmChooser /></div>
+                <div style={{ marginTop: 10 }}><FilmChooser party={party} /></div>
               </details>
             )}
           </section>
@@ -512,6 +675,13 @@ function Room ({ party }) {
               checked={party.options.autoLaunch}
               disabled={!party.isHost}
               onChange={(v) => run(() => api.party.setOptions({ ...party.options, autoLaunch: v }))}
+            />
+            <Toggle
+              title={t('party.opt.autoClose')}
+              hint={t('party.opt.autoCloseHint')}
+              checked={party.options.autoClose}
+              disabled={!party.isHost}
+              onChange={(v) => run(() => api.party.setOptions({ ...party.options, autoClose: v }))}
             />
           </section>
         </div>
@@ -566,7 +736,7 @@ function Room ({ party }) {
   )
 }
 
-/** Watch party page. */
+/** Watch Together page. */
 export default function Party () {
   const { party } = useStore()
   if (!party) return null

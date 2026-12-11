@@ -59,7 +59,7 @@ export function warmUp () {
 }
 
 /**
- * A watch party room.
+ * Watch Together room.
  *
  * @fires Room#peers With the member list (self first) whenever it changes.
  * @fires Room#status `'connecting'`, `'searching'` or `'ready'`.

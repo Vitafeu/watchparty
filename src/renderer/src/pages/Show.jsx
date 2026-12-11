@@ -51,7 +51,7 @@ function Versions ({ show, want }) {
       }
     })
 
-  // Watch party on this episode, or on the whole season (episode after episode)
+  // Watch Together on this episode, or on the whole season (episode after episode)
   const party = (r) =>
     run(async () => {
       setBusyId(r.id)
@@ -130,7 +130,7 @@ export default function Show ({ id }) {
     }
   }
 
-  // Download that holds the most episodes of this season: a watch party can cover the whole season
+  // Download that holds the most episodes of this season: Watch Together can cover the whole season
   let seasonItem = null
   let seasonCount = 0
   for (const it of library) {

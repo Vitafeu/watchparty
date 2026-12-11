@@ -1,6 +1,6 @@
 # WatchParty
 
-Desktop app (Windows, Linux) to find movies and series, download them in the best quality for your screen, and watch them alone or in a synchronized P2P watch party. Everyone has their own copy: no server, no lag.
+Desktop app (Windows, Linux) to find movies and series, download them in the best quality for your screen, and watch them alone or in a synchronized P2P room (Watch Together). Everyone has their own copy: no server, no lag.
 
 WatchParty provides no content. Users add their own sources and remain responsible for their legality.
 
@@ -51,7 +51,7 @@ src/
       downloads.js           solo downloads
       util.js                shared WebTorrent helpers (main file, target checks)
     party/
-      controller.js          watch party logic
+      controller.js          Watch Together logic
       room.js                P2P room (Hyperswarm)
       code.js                room codes (with the host's key fingerprint)
       sync.js                play / pause / seek sync
@@ -61,7 +61,7 @@ src/
   shared/i18n/               translations (en, fr, de, es), shared by main and interface
   preload/index.js           secure bridge main <-> interface (window.api)
   renderer/                  React interface
-    src/pages/               Home, Search, Movie, Show (series), Library, Downloads, Watch party, Settings, Onboarding
+    src/pages/               Home, Search, Movie, Show (series), Library, Downloads, Watch Together, Settings, Onboarding
     src/components/          reusable components
     src/lib/                 global state, navigation, formatting, voice engine and its audio worklets
 test/                        node:test tests of the pure modules
@@ -72,7 +72,7 @@ scripts/                     mpv build, check of the bundled binaries, translati
 
 - Every page runs in the Chromium sandbox, with context isolation and no Node access. Only the app page in the main window can call the main process, and every input is validated there.
 - Secrets (TMDB key, API keys) are encrypted with the system keychain (safeStorage) and never sent to the interface.
-- Watch party: the room code contains a fingerprint of the host's public key, so guests recognize the real host; another member cannot pose as the host. Messages are size- and rate-limited.
+- Watch Together: the room code contains a fingerprint of the host's public key, so guests recognize the real host; another member cannot pose as the host. Messages are size- and rate-limited.
 - Torrents: magnet links are reduced to their info hash, name and trackers; a torrent that would overwrite existing files, has a hidden name or contains no video is refused before anything is written; deleting a movie only deletes the torrent's own files.
 - Links from sources cannot point to devices on the local network (except the source's own server, e.g. a local Prowlarr).
 - mpv's command socket is private and randomly named. Installers are built with hardened Electron fuses.
@@ -85,7 +85,7 @@ like a movie; "Whole season" looks for season packs instead (`S01`, `Season 1`, 
 From a season pack, only the video files of that season are downloaded, and each one is recognized
 as an episode. The library shows one poster per series.
 
-A watch party covers either one episode or a whole season. In a season party every episode of the
+Watch Together covers either one episode or a whole season. For a whole season, every episode of the
 season is downloaded; the host picks the episode everyone watches, its file goes first in the
 download queue and the next ones keep coming behind it. The torrent network is only cut once every
 member has the whole season. Each episode is added to the library as soon as its own file is complete,
@@ -93,10 +93,20 @@ and every complete episode of a torrent is listed, even those that were not aske
 recorded before this, "Find the episodes on disk" checks every file against the saved .torrent,
 with a client that has no network at all, and lists what is already there.
 
+## Watch Together: changing media
+
+The host picks what the room watches in a searchable grid of the library (movies, then a series'
+seasons and episodes), or from a magnet link or a .torrent file, and can change it at any time,
+during or after the download. Moving to another episode of the season switches the open players to
+it, paused at the start (if someone does not have it yet, their player closes and reopens by itself
+once everyone has it). Moving to another movie closes the players and downloads the new one.
+Room options: guests may control playback, auto-launch (the player opens for everyone when the host
+opens it) and auto-close (it closes for everyone when the host closes it).
+
 ## Context menus and My list
 
 A right click opens a menu almost everywhere: posters (open, add to My list, copy the title, TMDB page;
-in the library also watch, watch party, folder, pause or resume, delete), episodes, releases,
+in the library also watch, Watch Together, folder, pause or resume, delete), episodes, releases,
 downloads, the room (copy the code, leave), chat messages and members. A member's menu sets the
 volume of their voice on this computer only, or mutes them for you; the choice is remembered by
 nickname. Text fields get cut, copy, paste and select all. Menus work with the keyboard too
@@ -161,7 +171,7 @@ up to date. On Windows, the installer asks for administrator rights to install a
 that is no reason to accept an installer from anywhere else.
 
 **5. Privacy.** On BitTorrent, your IP address is visible to every peer, including companies that monitor
-exchanges for rights holders. In a watch party, room members also see each other's IP addresses.
+exchanges for rights holders. In Watch Together, room members also see each other's IP addresses.
 
 **6. Accounts on private trackers.** They often require you to keep sharing (ratio) and forbid some clients.
 WatchParty does not keep sharing by default: check their rules before linking your account, or you may be banned.
@@ -172,4 +182,4 @@ will not provide the means to do so.
 ## Data
 
 - Settings and library index: Electron's `userData` folder (`%APPDATA%\watchparty` on Windows, `~/.config/watchparty` on Linux).
-- Next to the movies: `<movies folder>/.watchparty/<infohash>/meta.json` and `source.torrent`. These files are enough to rebuild the library and to start a watch party again on a movie already downloaded.
+- Next to the movies: `<movies folder>/.watchparty/<infohash>/meta.json` and `source.torrent`. These files are enough to rebuild the library and to start Watch Together again on a movie already downloaded.

@@ -84,7 +84,7 @@ contextBridge.exposeInMainWorld('api', {
     openFolder: () => call('library:openFolder'),
     disk: () => call('library:disk')
   },
-  /** Watch party. */
+  /** Watch Together. */
   party: {
     state: () => call('party:state'),
     create: (opts) => call('party:create', opts),

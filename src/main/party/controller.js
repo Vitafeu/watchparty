@@ -1,5 +1,5 @@
 /**
- * @file Watch party: P2P room, playback sync and shared torrent.
+ * @file Watch Together: P2P room, playback sync and shared torrent.
  *
  * - The host also shares the movie's metadata (title, poster...), which is saved in the
  *   library of every member.
@@ -21,8 +21,8 @@ const PHASES = new Set(['idle', 'metadata', 'downloading', 'done'])
 const HASH_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/i
 const MAX_CHAT = 200 // chat lines kept
 
-/** @returns {{ guestControl: boolean, autoLaunch: boolean }} Room options of a new room. */
-const defaultOptions = () => ({ guestControl: true, autoLaunch: true })
+/** @returns {{ guestControl: boolean, autoLaunch: boolean, autoClose: boolean }} Room options of a new room. */
+const defaultOptions = () => ({ guestControl: true, autoLaunch: true, autoClose: true })
 
 /**
  * @param {number} s Position in seconds.
@@ -76,7 +76,7 @@ const idleState = () => ({ ih: null, phase: 'idle', progress: 0, full: false, ep
 const formatAddr = (ip, port) => (ip.includes(':') ? `[${ip}]:${port}` : `${ip}:${port}`)
 
 /**
- * Watch party logic, shared by the host and the guests.
+ * Watch Together logic, shared by the host and the guests.
  *
  * @fires PartyController#state With {@link PartyController#snapshot} whenever it changes.
  * @fires PartyController#voice-in `(memberId, packet)` for every voice packet to play.
@@ -121,7 +121,12 @@ export class PartyController extends EventEmitter {
       this.#broadcastProgress(true)
       this.#evaluate()
     })
-    this.player.on('close', () => this.#setWatching(false))
+    this.player.on('close', () => {
+      const was = this.myWatching
+      this.#setWatching(false)
+      // Auto-close: when the host closes its player, everyone's closes
+      if (was && !this.switching && this.room?.host && this.options.autoClose) this.room.broadcast({ t: 'close' })
+    })
   }
 
   /** Resets the state of the room (after leaving, or before joining). */
@@ -136,6 +141,8 @@ export class PartyController extends EventEmitter {
     this.myVoice = { on: false, muted: false }
     this.myState = idleState()
     this.myWatching = false
+    this.resumeAfter = false // reopen the player once the new episode is everywhere
+    this.switching = false // the player is closed by a change of media, not by the user
     this.summary = { allDone: false, allFull: false, done: 0, total: 1, hasTorrent: false }
     this.lastProgSent = { at: 0, phase: null, ih: null }
     this.lastTorrent = null
@@ -248,10 +255,10 @@ export class PartyController extends EventEmitter {
   }
 
   /**
-   * @param {{ guestControl?: boolean, autoLaunch?: boolean }} o Room options (from the host).
+   * @param {{ guestControl?: boolean, autoLaunch?: boolean, autoClose?: boolean }} o Room options (from the host).
    */
   #setOptionsLocal (o) {
-    this.options = { guestControl: o.guestControl !== false, autoLaunch: o.autoLaunch !== false }
+    this.options = { guestControl: o.guestControl !== false, autoLaunch: o.autoLaunch !== false, autoClose: o.autoClose !== false }
     this.#applyLock()
     this.#push()
   }
@@ -310,6 +317,11 @@ export class PartyController extends EventEmitter {
     // For a movie or an episode, "full" is the same as "done"; for a season, every episode
     const allFull = allDone && me.full && others.every((s) => same(s) && s.full)
     this.summary = { allDone, allFull, done: doneCount, total, hasTorrent: !!this.currentSource }
+    // Season: we were watching when the episode changed, and it was not here yet; now it is
+    if (this.resumeAfter && allDone && this.readyPath && !this.myWatching) {
+      this.resumeAfter = false
+      this.watch().catch((e) => this.#error(e))
+    }
 
     if (allFull) this.desiredNet = 'offline'
     else if (this.torrents.netState === 'offline' && me.full) this.desiredNet = 'room'
@@ -378,7 +390,7 @@ export class PartyController extends EventEmitter {
       filePath,
       fileSize,
       meta: src?.meta ? src.meta : prev?.meta ?? { title: rootName },
-      release: prev?.release ?? (src?.release ? { name: String(src.release.name ?? '').slice(0, 300), sourceName: 'Watchparty' } : { name: rootName, sourceName: 'Watchparty' }),
+      release: prev?.release ?? (src?.release ? { name: String(src.release.name ?? '').slice(0, 300), sourceName: 'Watch Together' } : { name: rootName, sourceName: 'Watch Together' }),
       magnet: prev?.magnet ?? src?.magnet ?? null
     })
     if (torrentFile) await this.library.saveTorrentFile(infoHash, torrentFile)
@@ -479,6 +491,10 @@ export class PartyController extends EventEmitter {
       case 'launch':
         if (peer.host && this.readyPath && this.summary.allDone && !this.myWatching) this.watch().catch(() => {})
         break
+      case 'close':
+        // The host closed its player (auto-close option)
+        if (peer.host && this.options.autoClose && this.myWatching) this.player.quit()
+        break
       case 'tport':
         if (validPort(m.port) && peer.ip) this.torrents.addPeer(peer.id, formatAddr(peer.ip, m.port))
         break
@@ -532,8 +548,9 @@ export class PartyController extends EventEmitter {
     this.readyPath = null
     this.lastTorrent = null
     this.error = null
-    this.#setWatching(false)
-    this.player.quit()
+    this.resumeAfter = false
+    // Another movie: the player closes everywhere, and the new movie is downloaded
+    this.#quitForSwitch()
     this.myState = { ...idleState(), ih: clean.ih, phase: 'metadata' }
     this.#broadcastProgress(true)
     this.#evaluate()
@@ -677,7 +694,7 @@ export class PartyController extends EventEmitter {
   /**
    * Host only: changes the room options and tells the guests.
    *
-   * @param {{ guestControl?: boolean, autoLaunch?: boolean }} o Options.
+   * @param {{ guestControl?: boolean, autoLaunch?: boolean, autoClose?: boolean }} o Options.
    * @returns {object} Current options.
    */
   setOptions (o) {
@@ -707,17 +724,31 @@ export class PartyController extends EventEmitter {
   async watch () {
     if (!this.readyPath) return
     if (!this.summary.allDone) throw new Error(t('err.notAllDone'))
-    const w = this.currentSource?.want
-    const ep = w?.episode ?? this.torrents.info?.episode
-    const pad = (n) => String(n).padStart(2, '0')
-    const title = this.currentSource?.meta?.title
-    await this.player.open(this.readyPath, { title: w && ep ? `${title} S${pad(w.season)}E${pad(ep)}` : title })
+    await this.player.open(this.readyPath, { title: this.#title() })
     this.#setWatching(true)
     if (this.room?.host && this.options.autoLaunch) this.room.broadcast({ t: 'launch' })
   }
 
+  /** @returns {string} Title of the player window: the movie, or the series and its episode code. */
+  #title () {
+    const w = this.currentSource?.want
+    const ep = w?.episode ?? this.torrents.info?.episode
+    const pad = (n) => String(n).padStart(2, '0')
+    const title = this.currentSource?.meta?.title ?? ''
+    return w && ep ? `${title} S${pad(w.season)}E${pad(ep)}` : title
+  }
+
+  /** Closes the player because the media changed (this does not trigger auto-close). */
+  #quitForSwitch () {
+    this.#setWatching(false)
+    if (!this.player.isOpen) return
+    this.switching = true
+    this.player.once('close', () => { this.switching = false })
+    this.player.quit()
+  }
+
   /**
-   * Host only, season party: moves the room to another episode of the season.
+   * Host only, Watch Together on a season: moves the room to another episode of the season.
    *
    * @param {number|null} ep Episode number.
    * @throws {Error} If we are not the host or the party is not a season.
@@ -741,9 +772,17 @@ export class PartyController extends EventEmitter {
     if (!src?.want || src.want.episode) return
     if ((this.torrents.info?.episode ?? src.ep) === ep && src.ep === ep) return
     src.ep = ep // late arrivals receive the right episode with the torrent message
-    this.#setWatching(false)
-    this.player.quit()
-    this.torrents.setEpisode(ep)
+    const was = this.myWatching
+    this.torrents.setEpisode(ep) // updates readyPath at once if the episode is already here
+    if (was && this.readyPath) {
+      // Already on disk: the open player switches to it, paused at the start
+      this.sync?.reset()
+      this.player.open(this.readyPath, { title: this.#title() }).catch((e) => this.#error(e))
+    } else if (was) {
+      // Not here yet: the player closes and comes back once everyone has it
+      this.#quitForSwitch()
+      this.resumeAfter = true
+    }
     this.#broadcastProgress(true)
     this.#evaluate()
     const code = 'S' + String(src.want.season).padStart(2, '0') + 'E' + String(ep ?? 1).padStart(2, '0')

@@ -252,16 +252,16 @@ export function registerIpc (ctx) {
   })
   handle('library:verify', (ih) => {
     hash(ih)
-    if (party.active && party.infoHash === ih) return null // the watch party keeps the list up to date itself
+    if (party.active && party.infoHash === ih) return null // Watch Together keeps the list up to date itself
     return downloads.verifyEpisodes(ih)
   })
   handle('library:remove', (ih, deleteFiles) => downloads.remove(hash(ih), !!deleteFiles))
   handle('library:openFolder', () => shell.openPath(settings.get().downloadDir))
   handle('library:disk', () => library.diskUsage())
 
-  // --- Watch party ---
+  // --- Watch Together ---
   /**
-   * Validates where a watch party movie comes from.
+   * Validates where Watch Together movie comes from.
    *
    * @param {object|null} from `{ type: 'result'|'library'|'magnet', ... }` from the interface.
    * @returns {object|null} Clean description, or null for an empty room.
@@ -300,7 +300,7 @@ export function registerIpc (ctx) {
 
   // --- Player ---
   /**
-   * Refuses playback commands when the host keeps control in a watch party.
+   * Refuses playback commands when the host keeps control in Watch Together.
    *
    * @throws {Error} If the user is a guest and guests may not control playback.
    */

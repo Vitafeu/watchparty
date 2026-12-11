@@ -1,5 +1,5 @@
 /**
- * @file Sidebar navigation, with counters for downloads and the watch party.
+ * @file Sidebar navigation, with counters for downloads and Watch Together.
  */
 
 import { useLayoutEffect, useRef, useState } from 'react'
