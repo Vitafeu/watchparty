@@ -7,8 +7,10 @@ import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { img, fmtBytes, fmtSpeed, fmtPercent, colorFor, epLabel } from '../lib/format.js'
 import { Empty, Progress, Spinner, Toggle } from '../components/ui.jsx'
-import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm, IconMic, IconMicOff, IconHeadphones } from '../components/Icons.jsx'
+import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm, IconMic, IconMicOff, IconHeadphones, IconVolume, IconVolumeOff, IconCheck } from '../components/Icons.jsx'
 import { voice, SPEAKING } from '../lib/voice.js'
+import { openMenu } from '../components/ContextMenu.jsx'
+import { copyText } from '../lib/menus.jsx'
 
 const NET_KIND = { online: 'ok', room: 'warn', offline: '' }
 
@@ -53,6 +55,81 @@ function Lobby () {
 
 /** @returns {object} State of the voice engine, kept up to date. */
 const useVoice = () => useSyncExternalStore((fn) => voice.subscribe(fn), () => voice.getState())
+
+// ---------- Volume of each member (remembered by nickname, on this computer only) ----------
+
+/**
+ * @param {string} name Nickname.
+ * @param {string} [kind='vol'] `vol` (current volume) or `prev` (volume before a local mute).
+ * @returns {number|null} Saved volume, or null.
+ */
+function savedVolume (name, kind = 'vol') {
+  try {
+    const v = parseFloat(localStorage.getItem(`wp.${kind}.${name}`))
+    return Number.isFinite(v) ? Math.max(0, Math.min(2, v)) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Changes the volume of one member, and remembers it.
+ *
+ * @param {{ id: string, name: string }} m Member.
+ * @param {number} v Volume, from 0 to 2.
+ */
+function setMemberVolume (m, v) {
+  voice.setPeerVolume(m.id, v)
+  try {
+    if (v === 1) localStorage.removeItem(`wp.vol.${m.name}`)
+    else localStorage.setItem(`wp.vol.${m.name}`, String(v))
+  } catch {}
+}
+
+/**
+ * Mutes a member on this computer only, or gives back its previous volume.
+ *
+ * @param {{ id: string, name: string }} m Member.
+ */
+function toggleMemberMute (m) {
+  const v = voice.peerVolume(m.id)
+  if (v > 0) {
+    try { localStorage.setItem(`wp.prev.${m.name}`, String(v)) } catch {}
+    setMemberVolume(m, 0)
+  } else {
+    setMemberVolume(m, savedVolume(m.name, 'prev') || 1)
+  }
+}
+
+/**
+ * Volume slider of one member, inside its context menu.
+ *
+ * @param {{ m: object }} props Member.
+ */
+function MemberVolume ({ m }) {
+  const { t } = useStore()
+  const vs = useVoice()
+  const v = vs.volumes?.[m.id] ?? 1
+  return (
+    <label className="ctx-volume">
+      <span className="ctx-volume-head">
+        {v === 0 ? <IconVolumeOff width={15} height={15} /> : <IconVolume width={15} height={15} />}
+        <span>{t('voice.memberVolume')}</span>
+        <b>{Math.round(v * 100)} %</b>
+      </span>
+      <input
+        type="range"
+        min="0"
+        max="2"
+        step="0.05"
+        value={v}
+        onChange={(e) => setMemberVolume(m, Number(e.target.value))}
+        onDoubleClick={() => setMemberVolume(m, 1)}
+        aria-label={t('voice.memberVolumeOf', { name: m.name })}
+      />
+    </label>
+  )
+}
 
 /**
  * @param {object} m Member.
@@ -161,6 +238,32 @@ function VoicePanel () {
 function Members ({ party }) {
   const { t } = useStore()
   const vs = useVoice()
+
+  // Volumes chosen in an earlier session follow the nickname
+  const ids = party.members.map((m) => m.id + m.name).join()
+  useEffect(() => {
+    for (const m of party.members) {
+      if (m.me) continue
+      const v = savedVolume(m.name)
+      if (v !== null) voice.setPeerVolume(m.id, v)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids])
+
+  // Right click on a member: its volume, a local mute, copy its nickname
+  const menu = (m) => (e) => {
+    e.preventDefault()
+    const v = voice.peerVolume(m.id)
+    openMenu(e, [
+      { title: m.name },
+      !m.me && { render: () => <MemberVolume m={m} /> },
+      !m.me && { label: t(v === 0 ? 'voice.unmuteFor' : 'voice.muteFor'), icon: v === 0 ? IconVolume : IconVolumeOff, onSelect: () => toggleMemberMute(m) },
+      !m.me && v !== 1 && { label: t('voice.resetVolume'), onSelect: () => setMemberVolume(m, 1) },
+      '-',
+      { label: t('menu.copyNickname'), icon: IconCopy, onSelect: () => copyText(m.name) }
+    ])
+  }
+
   return (
     <ul className="members">
       {party.members.map((m) => {
@@ -169,7 +272,7 @@ function Members ({ party }) {
           : m.phase === 'downloading' ? fmtPercent(pct)
             : t('party.member.' + m.phase)
         return (
-          <li key={m.id} className="member">
+          <li key={m.id} className="member" onContextMenu={menu(m)}>
             <div
               className={'avatar' + (speaking(m, vs) ? ' speaking' : '')}
               style={{ background: colorFor(m.name) }}
@@ -182,6 +285,7 @@ function Members ({ party }) {
                 <span className="m-name">{m.name}</span>
                 {m.host && <span className="tag" style={{ color: 'var(--warn)' }}>{t('party.host')}</span>}
                 {m.me && <span className="tag">{t('party.you')}</span>}
+                {!m.me && vs.volumes?.[m.id] === 0 && <span className="tag" title={t('voice.mutedForYou')}><IconVolumeOff width={12} height={12} /></span>}
               </div>
               <Progress value={pct} ok={m.phase === 'done'} />
             </div>
@@ -199,16 +303,20 @@ function FilmChooser () {
   const [magnet, setMagnet] = useState('')
   const [run, busy] = useAction()
   // Movies, and each available episode of the series (a season pack gives several choices)
-  const ready = library.filter((it) => it.status === 'done' && it.available).flatMap((it) => {
+  // Movies, then for the series each whole season (two episodes or more) and each episode
+  const ready = library.filter((it) => (it.status === 'done' && it.available) || it.episodes?.some((e) => e.available)).flatMap((it) => {
     if (it.meta.mediaType !== 'tv') return [{ value: it.infoHash, label: it.meta.title + (it.meta.year ? ` (${it.meta.year})` : '') }]
-    return it.episodes.filter((e) => e.available && e.episode).map((e) => ({
-      value: `${it.infoHash}:${e.season}:${e.episode}`,
-      label: `${it.meta.title} ${epLabel(e.season, e.episode)}`
-    }))
+    const eps = it.episodes.filter((e) => e.available && e.episode)
+    const seasons = [...new Set(it.episodes.filter((e) => e.episode).map((e) => e.season))]
+      .filter((n) => it.episodes.filter((e) => e.season === n && e.episode).length > 1)
+    return [
+      ...seasons.map((n) => ({ value: `${it.infoHash}:${n}:0`, label: `${it.meta.title} · ${t('party.chooser.wholeSeason', { n })}` })),
+      ...eps.map((e) => ({ value: `${it.infoHash}:${e.season}:${e.episode}`, label: `${it.meta.title} ${epLabel(e.season, e.episode)}` }))
+    ]
   })
   const share = (value) => {
     const [infoHash, season, episode] = value.split(':')
-    return api.party.share({ type: 'library', infoHash, want: season ? { season: Number(season), episode: Number(episode) } : null })
+    return api.party.share({ type: 'library', infoHash, want: season ? { season: Number(season), episode: Number(episode) || null } : null })
   }
 
   return (
@@ -224,6 +332,50 @@ function FilmChooser () {
         <button className="btn" disabled={!magnet.trim() || busy}><IconLink />{t('party.chooser.start')}</button>
       </form>
       <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => run(() => api.party.pickTorrent())}>{t('party.chooser.torrentFile')}</button>
+    </div>
+  )
+}
+
+/**
+ * Season party: the episodes of the season. The host picks the one everyone watches;
+ * the others keep downloading behind it.
+ *
+ * @param {{ party: object }} props Party state.
+ */
+function SeasonEpisodes ({ party }) {
+  const { api, t } = useStore()
+  const [run, busy] = useAction()
+  const list = party.season ?? []
+  if (!list.length) return null
+  const done = list.filter((e) => e.done).length
+  return (
+    <div className="season-eps">
+      <div className="season-eps-head small muted">
+        <span>{t('party.seasonEpisodes', { n: party.want.season })}</span>
+        <span>{t('party.seasonDone', { done, total: list.length })}</span>
+      </div>
+      <div className="season-eps-list" role="radiogroup" aria-label={t('party.seasonEpisodes', { n: party.want.season })}>
+        {list.map((e, i) => {
+          const on = (party.episode ?? list[0]?.episode) === e.episode
+          return (
+            <button
+              key={e.episode ?? i}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              className={'season-ep' + (on ? ' on' : '') + (e.done ? ' done' : '')}
+              disabled={!party.isHost || busy || on || !e.episode}
+              title={party.isHost ? t('party.playEpisode', { ep: epLabel(party.want.season, e.episode) }) : t('party.hostPicksEpisode')}
+              onClick={() => run(() => api.party.episode(e.episode))}
+              style={{ '--p': e.done ? 1 : e.progress }}
+            >
+              <b>{e.episode ?? '?'}</b>
+              {e.done && <IconCheck width={11} height={11} />}
+            </button>
+          )
+        })}
+      </div>
+      {!party.isHost && <p className="faint small">{t('party.hostPicksEpisode')}</p>}
     </div>
   )
 }
@@ -300,8 +452,8 @@ function Room ({ party }) {
                   <div style={{ minWidth: 0 }}>
                     <h3 style={{ fontSize: 18 }}>
                       {party.meta.title}{' '}
-                      {party.want?.episode
-                        ? <span className="muted" style={{ fontWeight: 500 }}>{epLabel(party.want.season, party.want.episode)}</span>
+                      {party.want
+                        ? <span className="muted" style={{ fontWeight: 500 }}>{epLabel(party.want.season, party.want.episode ?? party.episode ?? party.season?.[0]?.episode ?? 1)}</span>
                         : party.meta.year && <span className="muted" style={{ fontWeight: 500 }}>({party.meta.year})</span>}
                     </h3>
                     <div style={{ margin: '12px 0 8px' }}>
@@ -323,6 +475,7 @@ function Room ({ party }) {
                 </div>
                 )
               : party.isHost ? <FilmChooser /> : <Empty icon={IconFilm}>{t('party.noFilmYet')}</Empty>}
+            {party.meta && party.season && <SeasonEpisodes party={party} />}
             {party.meta && party.isHost && !s.allDone && (
               <details style={{ marginTop: 14 }}>
                 <summary className="small muted" style={{ cursor: 'pointer' }}>{t('party.changeFilm')}</summary>
@@ -369,7 +522,7 @@ function Room ({ party }) {
           <section className="card">
             <div className="card-title">{t('party.screening')}</div>
             <button className="btn btn-primary btn-lg btn-block" disabled={!s.canWatch || party.watching || busy} onClick={() => run(() => api.party.watch())}>
-              <IconPlay />{party.watching ? t('party.playerOpen') : t('party.watchFilm')}
+              <IconPlay />{party.watching ? t('party.playerOpen') : party.want ? t('party.watchEpisode') : t('party.watchFilm')}
             </button>
             <p className="muted small" style={{ marginTop: 10 }}>
               {!s.hasTorrent ? t('party.noFilm')
@@ -386,7 +539,18 @@ function Room ({ party }) {
             <div className="chat-log" ref={log}>
               {party.chat.length === 0 && <span className="faint small">{t('party.noMessages')}</span>}
               {party.chat.map((m, i) => (
-                <div key={i} className={'msg' + (m.from === '•' ? ' sys' : '')}>
+                <div
+                  key={i}
+                  className={'msg' + (m.from === '•' ? ' sys' : '')}
+                  onContextMenu={(e) => {
+                    if (String(window.getSelection() ?? '').trim()) return // the edit menu copies the selection
+                    e.preventDefault()
+                    openMenu(e, [
+                      { label: t('menu.copyMessage'), icon: IconCopy, onSelect: () => copyText(m.text) },
+                      m.from !== '•' && { label: t('menu.copyNickname'), onSelect: () => copyText(m.from) }
+                    ])
+                  }}
+                >
                   {m.from === '•' ? `• ${m.text}` : <><b>{m.from}</b>{m.text}</>}
                 </div>
               ))}

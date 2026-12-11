@@ -5,7 +5,9 @@
 import { useState } from 'react'
 import { useT } from '../lib/store.jsx'
 import { fmtBytes, RES_LABEL, langLabel, SOURCE_LABEL, CODEC_LABEL } from '../lib/format.js'
-import { IconDownload, IconUsers, IconSpark } from './Icons.jsx'
+import { IconDownload, IconUsers, IconSpark, IconCopy } from './Icons.jsx'
+import { openMenu } from './ContextMenu.jsx'
+import { copyText } from '../lib/menus.jsx'
 
 /**
  * Tags describing a release (resolution, languages, source, codec, HDR, audio).
@@ -58,17 +60,31 @@ function reasonText (t, r) {
  * @param {(release: object) => void} props.onDownload Starts a download.
  * @param {(release: object) => void} [props.onParty] Starts a watch party with this release.
  * @param {string|null} [props.busyId] Id of the release being handled.
+ * @param {string} [props.partyLabel] Text of the watch party button (for a whole season, say).
  */
-export default function ReleaseList ({ data, onDownload, onParty, busyId }) {
+export default function ReleaseList ({ data, onDownload, onParty, busyId, partyLabel }) {
   const t = useT()
   const [showHidden, setShowHidden] = useState(false)
   const { best, results, hidden } = data
   const rows = showHidden ? [...results, ...hidden] : results
+  const partyText = partyLabel ?? t('release.createParty')
+
+  // Right click on a release: download, watch party, copy its name
+  const menu = (r) => (e) => {
+    e.preventDefault()
+    openMenu(e, [
+      { title: r.sourceName },
+      { label: t('release.download'), icon: IconDownload, disabled: !!busyId, onSelect: () => onDownload(r) },
+      onParty && { label: partyText, icon: IconUsers, disabled: !!busyId, onSelect: () => onParty(r) },
+      '-',
+      { label: t('menu.copyName'), icon: IconCopy, onSelect: () => copyText(r.name) }
+    ])
+  }
 
   return (
     <>
       {best && (
-        <div className="best">
+        <div className="best" onContextMenu={menu(best)}>
           <div>
             <div className="best-kicker"><IconSpark />{t('release.best')}</div>
             <div className="best-name">{best.name}</div>
@@ -87,7 +103,7 @@ export default function ReleaseList ({ data, onDownload, onParty, busyId }) {
             </button>
             {onParty && (
               <button className="btn btn-ghost" disabled={!!busyId} onClick={() => onParty(best)}>
-                <IconUsers />{t('release.createParty')}
+                <IconUsers />{partyText}
               </button>
             )}
           </div>
@@ -108,7 +124,7 @@ export default function ReleaseList ({ data, onDownload, onParty, busyId }) {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} className={best?.id === r.id ? 'is-best' : ''}>
+                <tr key={r.id} className={best?.id === r.id ? 'is-best' : ''} onContextMenu={menu(r)}>
                   <td>
                     <div className="rel-name">{r.name}</div>
                     <ReleaseTags parsed={r.parsed} />
@@ -123,7 +139,7 @@ export default function ReleaseList ({ data, onDownload, onParty, busyId }) {
                         {busyId === r.id ? <span className="spinner" /> : <IconDownload />}
                       </button>
                       {onParty && (
-                        <button className="btn btn-sm btn-icon" title={t('release.createParty')} disabled={!!busyId} onClick={() => onParty(r)}>
+                        <button className="btn btn-sm btn-icon" title={partyText} disabled={!!busyId} onClick={() => onParty(r)}>
                           <IconUsers />
                         </button>
                       )}

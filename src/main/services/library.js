@@ -68,7 +68,8 @@ export function cleanWant (w) {
  * Episodes contained in a series download.
  *
  * @param {*} list Raw list.
- * @returns {Array<{ season: number|null, episode: number|null, filePath: string, fileSize: number }>} Clean list (relative paths only).
+ * @returns {Array<{ season: number|null, episode: number|null, filePath: string, fileSize: number, complete: boolean }>}
+ *   Clean list (relative paths only); `complete` is false while the file is being downloaded.
  */
 export function cleanEpisodes (list) {
   if (!Array.isArray(list)) return []
@@ -76,7 +77,7 @@ export function cleanEpisodes (list) {
   return list
     .filter((e) => e && typeof e.filePath === 'string' && e.filePath.length < 4096 && !path.isAbsolute(e.filePath))
     .slice(0, 2000)
-    .map((e) => ({ season: n(e.season, 200), episode: n(e.episode, 5000), filePath: e.filePath, fileSize: Number.isFinite(e.fileSize) ? e.fileSize : 0 }))
+    .map((e) => ({ season: n(e.season, 200), episode: n(e.episode, 5000), filePath: e.filePath, fileSize: Number.isFinite(e.fileSize) ? e.fileSize : 0, complete: e.complete !== false }))
 }
 
 const STATUSES = new Set(['downloading', 'paused', 'done', 'error'])
@@ -335,7 +336,8 @@ export class Library extends EventEmitter {
           season: e.season,
           episode: e.episode,
           fileSize: e.fileSize,
-          available: it.status === 'done' && !!this.videoPath(it.infoHash, e)
+          // An episode of a pack can be watched as soon as its own file is complete
+          available: e.complete !== false && (it.status === 'done' || e.complete === true) && !!this.videoPath(it.infoHash, e)
         })),
         addedAt: it.addedAt,
         completedAt: it.completedAt ?? null,
@@ -427,11 +429,12 @@ export class Library extends EventEmitter {
    * Location to show in the file explorer.
    *
    * @param {string} infoHash Info hash.
+   * @param {{ season: number, episode: number }|null} [episode] Episode of a series, to show its own file.
    * @returns {string|null} Video file, else the torrent's folder, else the movies folder.
    */
-  revealPath (infoHash) {
+  revealPath (infoHash, episode = null) {
     const item = this.items.get(infoHash)
     if (!item) return null
-    return this.videoPath(infoHash) ?? (item.rootName ? path.resolve(item.dir, item.rootName) : item.dir)
+    return this.videoPath(infoHash, episode) ?? this.videoPath(infoHash) ?? (item.rootName ? path.resolve(item.dir, item.rootName) : item.dir)
   }
 }

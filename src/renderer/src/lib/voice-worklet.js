@@ -73,8 +73,10 @@ class Player extends AudioWorkletProcessor {
     super()
     this.peers = new Map() // id -> { queue: Float32Array[], offset, size, buffering, target, calm, level }
     this.levelEvery = 0
+    this.gains = new Map() // id -> volume chosen for that member (1 by default)
     this.port.onmessage = (e) => {
-      const { id, pcm, remove } = e.data
+      const { id, pcm, remove, gain } = e.data
+      if (gain !== undefined) return this.gains.set(id, gain)
       if (remove) return this.peers.delete(id)
       let p = this.peers.get(id)
       if (!p) {
@@ -101,7 +103,8 @@ class Player extends AudioWorkletProcessor {
   process (_inputs, outputs) {
     const out = outputs[0][0]
     out.fill(0)
-    for (const p of this.peers.values()) {
+    for (const [id, p] of this.peers) {
+      const g = this.gains.get(id) ?? 1
       const avail = p.size - p.offset
       if (p.buffering) {
         if (avail < p.target) continue
@@ -114,7 +117,7 @@ class Player extends AudioWorkletProcessor {
         const n = Math.min(out.length - w, head.length - p.offset)
         for (let k = 0; k < n; k++) {
           const v = head[p.offset + k]
-          out[w + k] += v
+          out[w + k] += v * g
           sum += v * v
         }
         w += n

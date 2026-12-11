@@ -8,6 +8,7 @@ import { useRouter } from './lib/router.jsx'
 import Sidebar from './components/Sidebar.jsx'
 import PlayerBar from './components/PlayerBar.jsx'
 import { Loading } from './components/ui.jsx'
+import { ContextMenuHost } from './components/ContextMenu.jsx'
 import Onboarding from './pages/Onboarding.jsx'
 import Home from './pages/Home.jsx'
 import Search from './pages/Search.jsx'
@@ -47,6 +48,7 @@ export default function App () {
       <>
         <Onboarding />
         <Toasts />
+        <ContextMenuHost />
       </>
     )
   }
@@ -64,6 +66,7 @@ export default function App () {
       </main>
       <PlayerBar />
       <Toasts />
+      <ContextMenuHost />
     </div>
   )
 }

@@ -9,7 +9,9 @@ import { img, fmtBytes, fmtPercent, epLabel } from '../lib/format.js'
 import { Poster } from '../components/Poster.jsx'
 import { ReleaseTags } from '../components/ReleaseList.jsx'
 import { Empty, Modal, Progress, Tabs } from '../components/ui.jsx'
-import { IconPlay, IconUsers, IconFolder, IconTrash, IconLibrary, IconSearch, IconFilm } from '../components/Icons.jsx'
+import { IconPlay, IconPause, IconUsers, IconFolder, IconTrash, IconLibrary, IconSearch, IconFilm, IconRefresh } from '../components/Icons.jsx'
+import { openMenu } from '../components/ContextMenu.jsx'
+import { useMediaMenu, copyText } from '../lib/menus.jsx'
 
 /**
  * Space used by the movies and free space on the drive of the movies folder.
@@ -85,6 +87,20 @@ function DeleteModal ({ item, title, onClose, onDone }) {
 }
 
 /**
+ * Checks on disk every download of a series, to list the episodes that are already
+ * complete (the rest of a season pack after a watch party on one episode, say).
+ *
+ * @param {object} api Preload API.
+ * @param {object[]} items Downloads of the series.
+ * @returns {Promise<number>} Number of complete episodes found.
+ */
+async function verifyShow (api, items) {
+  let found = 0
+  for (const it of items) found += (await api.library.verify(it.infoHash)) ?? 0
+  return found
+}
+
+/**
  * Episodes of a series in the library, by season, each with play and watch party
  * buttons; downloads (an episode or a season pack) can be removed one by one.
  *
@@ -93,12 +109,26 @@ function DeleteModal ({ item, title, onClose, onDone }) {
  * @param {() => void} props.onClose Closes the dialog.
  */
 function ShowModal ({ show, onClose }) {
-  const { api, downloads, t } = useStore()
+  const { api, downloads, toast, t } = useStore()
   const { navigate } = useRouter()
   const [run, busy] = useAction()
   const [removing, setRemoving] = useState(null)
+  const [verifying, setVerifying] = useState(false)
+  const verify = () =>
+    run(async () => {
+      setVerifying(true)
+      try {
+        const n = await verifyShow(api, show.items)
+        toast('ok', t('library.verifyFound', { count: n }))
+      } finally {
+        setVerifying(false)
+      }
+    })
 
   if (removing) return <DeleteModal item={removing} title={removing.label} onClose={() => setRemoving(null)} onDone={() => setRemoving(null)} />
+
+  const party = (infoHash, want) => run(async () => { await api.party.create({ from: { type: 'library', infoHash, want } }); navigate('party') })
+  const play = (infoHash, want) => run(async () => { await api.library.play(infoHash, want); onClose() })
 
   // One row per episode; a download whose files are not known yet shows as one pending row
   const rows = show.items.flatMap((it) => {
@@ -108,6 +138,19 @@ function ShowModal ({ show, onClose }) {
     return it.episodes.map((e) => ({ key: it.infoHash + e.season + '-' + e.episode, item, season: e.season ?? 0, episode: e.episode ?? 0, ep: e, ready: e.available }))
   }).sort((a, b) => a.season - b.season || a.episode - b.episode)
   const seasons = [...new Set(rows.map((r) => r.season))]
+  /**
+   * @param {number} n Season number.
+   * @returns {object|null} Download holding the most episodes of that season (two at least).
+   */
+  const seasonItem = (n) => {
+    let best = null
+    let count = 1
+    for (const it of show.items) {
+      const c = it.episodes.filter((e) => e.season === n && e.episode).length
+      if (c > count && it.status !== 'error') { best = it; count = c }
+    }
+    return best
+  }
 
   return (
     <Modal onClose={onClose}>
@@ -118,28 +161,55 @@ function ShowModal ({ show, onClose }) {
           <div className="muted small" style={{ marginTop: 4 }}>{t('show.episodesCount', { count: rows.length })}</div>
           <div className="row wrap" style={{ marginTop: 12 }}>
             {show.meta.tmdbId && <button className="btn btn-ghost btn-sm" onClick={() => { onClose(); navigate('show', { id: show.meta.tmdbId, from: 'library' }) }}><IconFilm />{t('library.details')}</button>}
+            <button className="btn btn-ghost btn-sm" disabled={busy} title={t('library.verifyHint')} onClick={verify}>
+              {verifying ? <span className="spinner" /> : <IconRefresh />}{verifying ? t('library.verifying') : t('library.verifyEpisodes')}
+            </button>
           </div>
         </div>
       </div>
       <div className="ep-list">
         {seasons.map((n) => (
           <div key={n}>
-            <div className="ep-season">{n ? t('show.seasonN', { n }) : t('show.specials')}</div>
+            <div className="ep-season">
+              <span>{n ? t('show.seasonN', { n }) : t('show.specials')}</span>
+              {n > 0 && seasonItem(n) && (
+                <button className="btn btn-ghost btn-sm" disabled={busy} title={t('show.seasonPartyHint')} onClick={() => party(seasonItem(n).infoHash, { season: n, episode: null })}>
+                  <IconUsers />{t('show.seasonParty')}
+                </button>
+              )}
+            </div>
             {rows.filter((r) => r.season === n).map((r) => {
               const live = downloads[r.item.infoHash]
               const want = { season: r.season, episode: r.episode }
+              const pack = seasonItem(r.season)
+              // Right click on an episode
+              const menu = (e) => {
+                e.preventDefault()
+                openMenu(e, [
+                  { title: `${show.meta.title} ${r.episode ? epLabel(r.season, r.episode) : r.item.label}` },
+                  { label: t('common.watch'), icon: IconPlay, disabled: !r.ready, onSelect: () => play(r.item.infoHash, want) },
+                  { label: t('show.episodeParty'), icon: IconUsers, disabled: !r.ready, onSelect: () => party(r.item.infoHash, want) },
+                  pack && r.season > 0 && { label: t('show.seasonParty'), icon: IconUsers, onSelect: () => party(pack.infoHash, { season: r.season, episode: null }) },
+                  { label: t('library.showInFolder'), icon: IconFolder, onSelect: () => api.library.reveal(r.item.infoHash, r.episode ? want : null) },
+                  '-',
+                  { label: t('menu.copyName'), onSelect: () => copyText(r.ep?.filePath?.split(/[\\/]/).pop() ?? r.item.label) },
+                  '-',
+                  { label: r.item.episodes.length > 1 ? t('show.deletePack', { count: r.item.episodes.length }) : t('common.delete'), icon: IconTrash, danger: true, onSelect: () => setRemoving(r.item) }
+                ])
+              }
               return (
-                <div key={r.key} className="ep-row">
+                <div key={r.key} className="ep-row" onContextMenu={menu}>
                   <b className="ep-code">{r.episode ? epLabel(r.season, r.episode) : r.item.label}</b>
                   <span className="grow">
                     {r.ready
                       ? <span className="muted small">{fmtBytes(r.ep?.fileSize)}</span>
                       : r.item.status === 'error' ? <span className="small" style={{ color: 'var(--alarm)' }}>{r.item.error}</span>
-                        : <Progress value={live?.progress ?? 0} />}
+                        : r.item.status === 'done' && r.ep?.complete !== false ? <span className="small" style={{ color: 'var(--alarm)' }}>{t('status.missing')}</span>
+                          : <Progress value={live?.progress ?? 0} />}
                   </span>
-                  <button className="btn btn-primary btn-sm" disabled={!r.ready || busy} onClick={() => run(async () => { await api.library.play(r.item.infoHash, want); onClose() })}><IconPlay />{t('common.watch')}</button>
-                  <button className="btn btn-sm" disabled={!r.ready || busy} title={t('common.watchParty')} onClick={() => run(async () => { await api.party.create({ from: { type: 'library', infoHash: r.item.infoHash, want } }); navigate('party') })}><IconUsers /></button>
-                  <button className="btn btn-ghost btn-sm" title={t('common.folder')} onClick={() => api.library.reveal(r.item.infoHash)}><IconFolder /></button>
+                  <button className="btn btn-primary btn-sm" disabled={!r.ready || busy} onClick={() => play(r.item.infoHash, want)}><IconPlay />{t('common.watch')}</button>
+                  <button className="btn btn-sm" disabled={!r.ready || busy} title={t('show.episodeParty')} onClick={() => party(r.item.infoHash, want)}><IconUsers /></button>
+                  <button className="btn btn-ghost btn-sm" title={t('common.folder')} onClick={() => api.library.reveal(r.item.infoHash, r.episode ? want : null)}><IconFolder /></button>
                   <button className="btn btn-danger btn-sm" title={r.item.episodes.length > 1 ? t('show.deletePack', { count: r.item.episodes.length }) : t('common.delete')} onClick={() => setRemoving(r.item)}><IconTrash /></button>
                 </div>
               )
@@ -200,11 +270,54 @@ function ItemModal ({ item, onClose }) {
  * @param {{ open?: string }} props Info hash of a movie to open right away.
  */
 export default function Library ({ open }) {
-  const { api, library, downloads, t } = useStore()
+  const { api, library, downloads, toast, t } = useStore()
   const { navigate } = useRouter()
+  const mediaMenu = useMediaMenu()
   const [filter, setFilter] = useState('all')
   const [openId, setOpenId] = useState(open ?? null)
   const [disk, setDisk] = useState(null)
+  const [removing, setRemoving] = useState(null)
+  const act = (fn) => Promise.resolve().then(fn).catch((e) => toast('error', e.message))
+  const party = (infoHash) => act(async () => { await api.party.create({ from: { type: 'library', infoHash } }); navigate('party') })
+
+  /**
+   * @param {object} it Library movie.
+   * @returns {Array} Items of its context menu.
+   */
+  const movieMenu = (it) => {
+    const ready = it.status === 'done' && it.available
+    const live = downloads[it.infoHash]
+    return mediaMenu(it.meta, {
+      extra: [
+        { label: t('common.watch'), icon: IconPlay, disabled: !ready, onSelect: () => act(() => api.library.play(it.infoHash)) },
+        { label: t('common.watchParty'), icon: IconUsers, disabled: !ready, onSelect: () => party(it.infoHash) },
+        { label: t('library.showInFolder'), icon: IconFolder, onSelect: () => api.library.reveal(it.infoHash) },
+        it.meta.tmdbId && { label: t('library.details'), icon: IconFilm, onSelect: () => navigate('movie', { id: it.meta.tmdbId, from: 'library' }) },
+        live && live.phase !== 'seeding' && { label: t('downloads.pause'), icon: IconPause, onSelect: () => act(() => api.downloads.pause(it.infoHash)) },
+        !live && it.status !== 'done' && { label: t('downloads.resume'), icon: IconPlay, onSelect: () => act(() => api.downloads.resume(it.infoHash)) }
+      ]
+    }).concat(['-', { label: t('common.delete') + '…', icon: IconTrash, danger: true, onSelect: () => setRemoving(it) }])
+  }
+
+  /**
+   * @param {{ key: string, meta: object, items: object[] }} group A series and its downloads.
+   * @returns {Array} Items of its context menu.
+   */
+  const showMenu = (group) =>
+    mediaMenu(group.meta, {
+      open: () => setOpenId(group.key),
+      extra: [
+        group.meta.tmdbId && { label: t('library.details'), icon: IconFilm, onSelect: () => navigate('show', { id: group.meta.tmdbId, from: 'library' }) },
+        {
+          label: t('library.verifyEpisodes'),
+          icon: IconRefresh,
+          onSelect: () => act(async () => {
+            toast('ok', t('library.verifying'))
+            toast('ok', t('library.verifyFound', { count: await verifyShow(api, group.items) }))
+          })
+        }
+      ]
+    })
 
   // Recompute the disk usage when the library changes (and during downloads)
   const busy = Object.keys(downloads).length > 0
@@ -275,6 +388,7 @@ export default function Library ({ open }) {
                     key={entry.key}
                     movie={{ ...entry.meta, id: entry.key, rating: null }}
                     onClick={() => setOpenId(entry.key)}
+                    menu={() => showMenu(entry)}
                     badge={<span className="pill">{t('show.episodesCount', { count })}</span>}
                     footer={pending.length ? <Progress value={progress} /> : null}
                     sub={pending.length ? fmtPercent(progress) : size ? fmtBytes(size) : null}
@@ -289,6 +403,7 @@ export default function Library ({ open }) {
                   key={it.infoHash}
                   movie={{ ...it.meta, id: it.infoHash, rating: null }}
                   onClick={() => setOpenId(it.infoHash)}
+                  menu={() => movieMenu(it)}
                   badge={
                     it.status === 'error' ? <span className="pill err">{t('status.error')}</span>
                       : it.status === 'paused' ? <span className="pill warn">{t('status.paused')}</span>
@@ -316,6 +431,7 @@ export default function Library ({ open }) {
 
       {current && <ItemModal item={current} onClose={() => setOpenId(null)} />}
       {currentShow && <ShowModal show={currentShow} onClose={() => setOpenId(null)} />}
+      {removing && <DeleteModal item={removing} onClose={() => setRemoving(null)} onDone={() => setRemoving(null)} />}
     </div>
   )
 }

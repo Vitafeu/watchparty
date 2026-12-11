@@ -35,6 +35,12 @@ contextBridge.exposeInMainWorld('api', {
     update: (patch) => call('settings:update', patch),
     pickDownloadDir: () => call('settings:pickDownloadDir')
   },
+  /** Favorite movies and series ("My list"). */
+  favorites: {
+    toggle: (movie) => call('favorites:toggle', movie)
+  },
+  /** Edit commands for text fields (cut, copy, paste...). */
+  edit: (cmd) => call('edit:run', cmd),
   /** Torrent sources: detection, saved sources, Prowlarr. */
   sources: {
     detect: (input, apiKey) => call('sources:detect', input, apiKey),
@@ -72,7 +78,8 @@ contextBridge.exposeInMainWorld('api', {
   library: {
     list: () => call('library:list'),
     play: (ih, episode) => call('library:play', ih, episode),
-    reveal: (ih) => call('library:reveal', ih),
+    reveal: (ih, episode) => call('library:reveal', ih, episode),
+    verify: (ih) => call('library:verify', ih),
     remove: (ih, deleteFiles) => call('library:remove', ih, deleteFiles),
     openFolder: () => call('library:openFolder'),
     disk: () => call('library:disk')
@@ -84,6 +91,7 @@ contextBridge.exposeInMainWorld('api', {
     join: (opts) => call('party:join', opts),
     leave: () => call('party:leave'),
     share: (from) => call('party:share', from),
+    episode: (ep) => call('party:episode', ep),
     pickTorrent: () => call('party:pickTorrent'),
     setOptions: (o) => call('party:options', o),
     chat: (text) => call('party:chat', text),

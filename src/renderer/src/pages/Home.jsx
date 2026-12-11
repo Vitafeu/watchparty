@@ -81,6 +81,8 @@ export default function Home () {
         </section>
       )}
 
+      <PosterRow title={t('home.myList')} items={settings.favorites} onOpen={openMovie} />
+
       {!hasTmdb && (
         <div className="section">
           <Empty

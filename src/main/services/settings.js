@@ -31,8 +31,50 @@ function defaults () {
     ui: { language: 'en' },
     tmdb: { apiKey: '', language: 'en-US' },
     prefs: { audioLang: 'en', maxResolution: 'auto', maxSizeGB: 0, seedAfterDownload: false },
-    party: { nickname: '' }
+    party: { nickname: '' },
+    favorites: []
   }
+}
+
+/** Most favorites kept (the oldest go first). */
+const MAX_FAVORITES = 500
+
+/**
+ * One favorite movie or series, with only what a poster needs.
+ *
+ * @param {*} f Raw favorite.
+ * @returns {object|null} `{ id, mediaType, title, year, posterPath, backdropPath, rating, addedAt }`, or null if invalid.
+ */
+function cleanFavorite (f) {
+  if (!f || !Number.isInteger(f.id) || f.id <= 0 || typeof f.title !== 'string' || !f.title.trim()) return null
+  const p = (v) => (typeof v === 'string' && /^\/[\w.-]{1,100}$/.test(v) ? v : null)
+  return {
+    id: f.id,
+    mediaType: f.mediaType === 'tv' ? 'tv' : 'movie',
+    title: f.title.slice(0, 200),
+    year: Number.isInteger(f.year) ? f.year : null,
+    posterPath: p(f.posterPath),
+    backdropPath: p(f.backdropPath),
+    rating: typeof f.rating === 'number' && Number.isFinite(f.rating) ? f.rating : null,
+    addedAt: Number.isFinite(f.addedAt) ? f.addedAt : Date.now()
+  }
+}
+
+/**
+ * @param {*} list Raw list.
+ * @returns {object[]} Valid favorites, without duplicates, newest first.
+ */
+function cleanFavorites (list) {
+  if (!Array.isArray(list)) return []
+  const seen = new Set()
+  const out = []
+  for (const raw of list) {
+    const f = cleanFavorite(raw)
+    if (!f || seen.has(f.mediaType + f.id)) continue
+    seen.add(f.mediaType + f.id)
+    out.push(f)
+  }
+  return out.sort((a, b) => b.addedAt - a.addedAt).slice(0, MAX_FAVORITES)
 }
 
 // --- Secret encryption ---
@@ -135,6 +177,7 @@ export class Settings extends EventEmitter {
         tmdb: { ...d.tmdb, ...raw.tmdb, apiKey: unseal(raw.tmdb?.apiKey) },
         prefs: { ...d.prefs, ...raw.prefs },
         party: { ...d.party, ...raw.party },
+        favorites: cleanFavorites(raw.favorites),
         sources: (raw.sources ?? []).map((s) => ({ ...s, apiKey: unseal(s.apiKey) }))
       }
     } catch (e) {
@@ -180,6 +223,7 @@ export class Settings extends EventEmitter {
       tmdb: { language: d.tmdb.language, hasKey: !!d.tmdb.apiKey },
       prefs: { ...d.prefs },
       party: { ...d.party },
+      favorites: d.favorites.map((f) => ({ ...f })),
       sources: d.sources.map(({ apiKey, ...s }) => ({ ...s, hasApiKey: !!apiKey }))
     }
   }
@@ -215,6 +259,23 @@ export class Settings extends EventEmitter {
     if (patch.party && typeof patch.party.nickname === 'string') {
       d.party.nickname = patch.party.nickname.trim().slice(0, 24)
     }
+    this.#save()
+    return this.publicView()
+  }
+
+  /**
+   * Adds a movie or series to the favorites, or removes it if it is already there.
+   *
+   * @param {{ id: number, mediaType: string, title: string }} item Movie or series (poster fields).
+   * @returns {object} The new {@link Settings#publicView}.
+   */
+  toggleFavorite (item) {
+    const f = cleanFavorite({ ...item, addedAt: Date.now() })
+    if (!f) return this.publicView()
+    const list = this.data.favorites
+    const i = list.findIndex((x) => x.id === f.id && x.mediaType === f.mediaType)
+    if (i >= 0) list.splice(i, 1)
+    else this.data.favorites = cleanFavorites([f, ...list])
     this.#save()
     return this.publicView()
   }

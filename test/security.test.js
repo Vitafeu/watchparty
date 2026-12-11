@@ -12,7 +12,7 @@ import path from 'node:path'
 import { newCode, normalizeCode, isHostKey, formatCode, CODE_LEN } from '../src/main/party/code.js'
 import { sanitizeMagnet } from '../src/main/sources/magnet.js'
 import { isPrivateIp, isLocalName } from '../src/main/services/netguard.js'
-import { targetProblem, topLevelName, pickMainFile, pickFiles, episodeOf } from '../src/main/torrent/util.js'
+import { targetProblem, topLevelName, pickMainFile, pickFiles, episodeOf, episodeStates, completionKey } from '../src/main/torrent/util.js'
 
 /** @returns {Buffer} Random 32-byte public key. */
 const key = () => crypto.randomBytes(32)
@@ -105,4 +105,21 @@ test('series: only the wanted episode, or every episode of the season, is downlo
   const all = pickFiles(fakeTorrent(['Dark.S02/Dark.S02E01.mkv', 'Dark.S02/Dark.S02E02.mkv', 'Dark.S02/Sample/sample.mkv']), { season: 2, episode: null })
   assert.deepEqual(all.episodes.map((e) => e.episode), [1, 2])
   assert.equal(episodeOf({ path: 'Show/Season 1/Episode 3.mkv', name: 'Episode 3.mkv' }).episode, 3)
+})
+
+test('series: the episodes already complete on disk stay in the library after a party on one episode', () => {
+  const t = fakeTorrent(['Dark.S02/Dark.S02E01.mkv', 'Dark.S02/Dark.S02E02.mkv', 'Dark.S02/Dark.S02E03.mkv'])
+  t.files[0].progress = 1
+  t.files[1].progress = 0.4
+  t.files[2].progress = 1
+  const picked = pickFiles(t, { season: 2, episode: 2 })
+  assert.deepEqual(picked.episodes.map((e) => [e.episode, e.complete]), [[1, true], [2, false], [3, true]])
+  const key = completionKey(t)
+  t.files[1].progress = 1
+  assert.notEqual(completionKey(t), key)
+  assert.ok(episodeStates(t).every((e) => e.complete))
+  // Season pack: in episode order, whatever the order in the torrent
+  const pack = fakeTorrent(['S/Show.S01E03.mkv', 'S/Show.S01E01.mkv', 'S/Show.S01E02.mkv'])
+  for (const f of pack.files) f.progress = 0
+  assert.deepEqual(pickFiles(pack, { season: 1, episode: null }).files.map((f) => f.name), ['Show.S01E01.mkv', 'Show.S01E02.mkv', 'Show.S01E03.mkv'])
 })

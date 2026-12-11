@@ -5,7 +5,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useRouter } from '../lib/router.jsx'
 import { useStore } from '../lib/store.jsx'
-import { IconHome, IconSearch, IconLibrary, IconDownload, IconUsers, IconSettings } from './Icons.jsx'
+import { IconHome, IconSearch, IconLibrary, IconDownload, IconUsers, IconSettings, IconCopy, IconX } from './Icons.jsx'
+import { openMenu } from './ContextMenu.jsx'
+import { copyText } from '../lib/menus.jsx'
 
 // Route name and icon of each menu entry (labels come from the `nav.*` keys)
 const ITEMS = [
@@ -19,7 +21,7 @@ const ITEMS = [
 /** Navigation menu. */
 export default function Sidebar () {
   const { route, navigate } = useRouter()
-  const { downloads, party, t } = useStore()
+  const { api, downloads, party, toast, t } = useStore()
   const active = route.name === 'movie' || route.name === 'show' ? route.params.from ?? 'home' : route.name
   const dlCount = Object.values(downloads).filter((d) => d.phase !== 'seeding').length
 
@@ -46,7 +48,22 @@ export default function Sidebar () {
       {ITEMS.map(item)}
       <div className="nav-spacer" />
       {party?.active && route.name !== 'party' && (
-        <div className="party-mini" role="button" tabIndex={0} onClick={() => navigate('party')} onKeyDown={(e) => e.key === 'Enter' && navigate('party')}>
+        <div
+          className="party-mini"
+          role="button"
+          tabIndex={0}
+          onClick={() => navigate('party')}
+          onKeyDown={(e) => e.key === 'Enter' && navigate('party')}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            openMenu(e, [
+              { label: t('menu.openRoom'), icon: IconUsers, onSelect: () => navigate('party') },
+              { label: t('party.copyCode'), icon: IconCopy, onSelect: () => copyText(party.code).then(() => toast('ok', t('party.copied'))) },
+              '-',
+              { label: t('party.leave'), icon: IconX, danger: true, onSelect: () => api.party.leave().catch((x) => toast('error', x.message)) }
+            ])
+          }}
+        >
           <b>{t('nav.partyActive')}</b>
           <span>
             {party.meta?.title ?? t('nav.partyWaiting')} · {t('nav.members', { count: party.members.length })}

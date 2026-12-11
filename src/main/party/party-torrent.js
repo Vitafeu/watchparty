@@ -6,7 +6,7 @@
 import WebTorrent from "webtorrent";
 import { EventEmitter } from "node:events";
 import path from "node:path";
-import { destroyAsync, pickFiles, targetProblem, topLevelName, torrentFiles } from "../torrent/util.js";
+import { destroyAsync, pickFiles, targetProblem, topLevelName, torrentFiles, episodeOf, episodeStates, completionKey } from "../torrent/util.js";
 import { t } from "../i18n.js";
 
 /** Fixed port of the watch party torrent client. */
@@ -17,6 +17,7 @@ export const TORRENT_PORT = 42424;
  *
  * @fires PartyTorrent#update Progress (`phase`, `progress`, `speed`, `peers`, `path`...), twice per second.
  * @fires PartyTorrent#ready-info File details once the movie file is chosen, for the library.
+ * @fires PartyTorrent#episodes Episodes of a series torrent, whenever one of them completes.
  * @fires PartyTorrent#net `'idle'`, `'online'`, `'room'` or `'offline'` when the network state changes.
  * @fires PartyTorrent#rejected With the info hash, when the torrent is refused before any write.
  * @fires PartyTorrent#error With a message.
@@ -38,7 +39,11 @@ export class PartyTorrent extends EventEmitter {
     this.source = null; // original source (magnet link or .torrent)
     this.metadata = null; // .torrent content, to reopen without the public network
     this.info = null; // { infoHash, name, length, path } once the file is chosen
-    this.file = null;
+    this.file = null; // file being watched
+    this.files = []; // every file downloaded (several for a season)
+    this.episode = null; // episode being watched in a season, null = the first one
+    this.catalog = []; // { name, path, length, episode } of the files, kept when the network is closed
+    this.epKey = "";
     this.timer = null;
     this.gen = 0;
     this.peerAddrs = new Map(); // room member id -> "ip:port"
@@ -48,12 +53,15 @@ export class PartyTorrent extends EventEmitter {
    * Starts downloading (or checking) the movie on the public network.
    *
    * @param {string|Buffer} source Magnet link or .torrent content.
-   * @param {{ dir?: string, want?: { season: number, episode: number|null }|null }} [opts] Folder where the
-   *   movie is (or will be), and for a series the episode to watch (only that file is downloaded).
+   * @param {{ dir?: string, want?: { season: number, episode: number|null }|null, episode?: number|null }} [opts]
+   *   Folder where the movie is (or will be); for a series the episode, or the whole season
+   *   (`want.episode` null), to download, and in a season the episode watched first.
    */
-  async start(source, { dir, want = null } = {}) {
+  async start(source, { dir, want = null, episode = null } = {}) {
     if (dir) this.dir = dir;
     this.want = want;
+    this.episode = episode;
+    this.catalog = [];
     this.source = source;
     this.metadata = null;
     this.info = null;
@@ -67,6 +75,74 @@ export class PartyTorrent extends EventEmitter {
   async reopenForSeeding() {
     if (!this.info) return;
     await this.#open(this.metadata ?? this.source, "room", true);
+  }
+
+  /**
+   * Season party: changes the episode being watched. Its file gets the download priority;
+   * the rest of the season keeps downloading behind it.
+   *
+   * @param {number|null} episode Episode number (null = the first one of the season).
+   */
+  setEpisode(episode) {
+    this.episode = episode;
+    if (!this.torrent || !this.files.length) {
+      // Network closed: every file is on disk, only the path changes
+      const c = this.catalog.find((x) => x.episode === episode) ?? this.catalog[0];
+      if (!c || !this.info) return;
+      this.info = { ...this.info, name: c.name, length: c.length, path: path.join(this.dir, c.path), episode: c.episode };
+      this.emit("update", {
+        phase: "done", full: true, episode: c.episode, name: c.name, progress: 1,
+        downloaded: c.length, length: c.length, speed: 0, peers: 0,
+        path: this.info.path, infoHash: this.info.infoHash, mode: this.clientMode,
+      });
+      return;
+    }
+    this.#chooseCurrent();
+    if (!this.timer) {
+      this.timer = setInterval(() => this.#tick(), 500);
+    }
+    this.#tick();
+  }
+
+  /**
+   * @returns {Array<{ episode: number|null, done: boolean, progress: number }>} Episodes of a season
+   *   party, in order, with their download state.
+   */
+  episodeList() {
+    if (this.files.length) {
+      return this.files.map((f) => ({ episode: episodeOf(f).episode ?? null, done: f.progress >= 1, progress: f.progress }));
+    }
+    // Network closed: everything is on disk
+    return this.catalog.map((c) => ({ episode: c.episode, done: true, progress: 1 }));
+  }
+
+  /** @returns {boolean} True when every file of the party is on disk. */
+  get full() {
+    return this.files.length > 0 && this.files.every((f) => f.progress >= 1);
+  }
+
+  /** Picks the watched file among the downloaded ones, and puts it first in the queue. */
+  #chooseCurrent() {
+    const files = this.files;
+    const match = this.episode
+      ? files.find((f) => episodeOf(f).episode === this.episode)
+      : null;
+    this.file = match ?? files[0];
+    if (files.length > 1) {
+      for (const f of files) {
+        try {
+          f.deselect();
+          f.select(f === this.file ? 1 : 0);
+        } catch {}
+      }
+    }
+    this.info = {
+      infoHash: this.torrent.infoHash,
+      name: this.file.name,
+      length: this.file.length,
+      path: path.join(this.dir, this.file.path),
+      episode: episodeOf(this.file).episode ?? null,
+    };
   }
 
   /** Cuts the whole torrent network (DHT, trackers, peers, listening port). The files stay. */
@@ -86,6 +162,7 @@ export class PartyTorrent extends EventEmitter {
     this.source = null;
     this.metadata = null;
     this.info = null;
+    this.catalog = [];
     this.#setNet("idle");
   }
 
@@ -202,18 +279,14 @@ export class PartyTorrent extends EventEmitter {
       try {
         this.metadata = Buffer.from(torrent.torrentFile);
       } catch {}
-      // The party watches a single file: the movie, or the chosen episode
+      // The movie, the chosen episode, or every episode of the season
       const picked = pickFiles(torrent, this.want ?? null);
       if (!picked) return this.emit("error", t("err.noVideo"));
-      this.file = picked.files[0];
-      for (const f of picked.files.slice(1)) f.deselect();
-      this.info = {
-        infoHash: torrent.infoHash,
-        name: this.file.name,
-        length: this.file.length,
-        path: path.join(this.dir, this.file.path),
-      };
-      console.log("[torrent] chosen file:", this.info.path);
+      this.files = picked.files;
+      this.catalog = picked.files.map((f) => ({ name: f.name, path: f.path, length: f.length, episode: episodeOf(f).episode ?? null }));
+      this.#chooseCurrent();
+      this.epKey = completionKey(torrent);
+      console.log("[torrent] chosen file:", this.info.path, `(${this.files.length} file(s))`);
       this.emit("ready-info", {
         infoHash: torrent.infoHash,
         dir: this.dir,
@@ -221,7 +294,7 @@ export class PartyTorrent extends EventEmitter {
         files: torrentFiles(torrent),
         filePath: this.file.path,
         fileSize: this.file.length,
-        episodes: picked.episodes.slice(0, 1),
+        episodes: picked.episodes,
         torrentFile: this.metadata,
       });
     });
@@ -231,10 +304,12 @@ export class PartyTorrent extends EventEmitter {
     else torrent.once("infoHash", () => this.#addKnownPeers(torrent));
 
     if (seedOnly && this.info) {
-      // The whole file is already here: no progress tracking, just seeding
+      // Every file is already here: no progress tracking, just seeding
       const i = this.info;
       this.emit("update", {
         phase: "done",
+        full: true,
+        episode: i.episode ?? null,
         name: i.name,
         progress: 1,
         downloaded: i.length,
@@ -288,8 +363,18 @@ export class PartyTorrent extends EventEmitter {
 
     const f = this.file;
     const done = f.progress >= 1;
+    const full = this.full;
+    const key = completionKey(t);
+    if (key !== this.epKey) {
+      this.epKey = key;
+      this.emit("episodes", { infoHash: t.infoHash, episodes: episodeStates(t) });
+    }
     this.emit("update", {
       phase: done ? "done" : "downloading",
+      full,
+      episode: this.info?.episode ?? null,
+      total: this.files.length,
+      completed: this.files.filter((x) => x.progress >= 1).length,
       name: f.name,
       progress: f.progress,
       downloaded: f.downloaded,
@@ -301,7 +386,7 @@ export class PartyTorrent extends EventEmitter {
       mode: this.clientMode,
     });
 
-    if (done) {
+    if (full) {
       // Stop the updates (seeding goes on until the network is closed)
       clearInterval(this.timer);
       this.timer = null;
@@ -313,6 +398,7 @@ export class PartyTorrent extends EventEmitter {
     clearInterval(this.timer);
     this.timer = null;
     this.file = null;
+    this.files = [];
     const t = this.torrent;
     this.torrent = null;
     if (t) await destroyAsync(t);

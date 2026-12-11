@@ -6,7 +6,9 @@ import { useStore, useAction } from '../lib/store.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { img, fmtBytes, fmtSpeed, fmtEta, fmtPercent, epLabel } from '../lib/format.js'
 import { Empty, Progress } from '../components/ui.jsx'
-import { IconDownload, IconPause, IconPlay, IconTrash, IconSearch } from '../components/Icons.jsx'
+import { IconDownload, IconPause, IconPlay, IconTrash, IconSearch, IconFolder, IconFilm, IconCopy } from '../components/Icons.jsx'
+import { openMenu } from '../components/ContextMenu.jsx'
+import { copyText } from '../lib/menus.jsx'
 
 /** Downloads page. */
 export default function Downloads () {
@@ -39,8 +41,24 @@ export default function Downloads () {
         const live = downloads[it.infoHash]
         const progress = live?.progress ?? (it.status === 'done' ? 1 : 0)
         const phase = live?.phase
+        // Right click on a download
+        const menu = (e) => {
+          e.preventDefault()
+          const tv = it.meta.mediaType === 'tv'
+          openMenu(e, [
+            { title: it.meta.title },
+            live && phase !== 'seeding' && { label: t('downloads.pause'), icon: IconPause, onSelect: () => run(() => api.downloads.pause(it.infoHash)) },
+            !live && it.status !== 'done' && !inParty(it) && { label: t('downloads.resume'), icon: IconPlay, onSelect: () => run(() => api.downloads.resume(it.infoHash)) },
+            phase === 'seeding' && { label: t('downloads.stopSeeding'), icon: IconPause, onSelect: () => run(() => api.downloads.pause(it.infoHash)) },
+            { label: t('library.showInFolder'), icon: IconFolder, onSelect: () => api.library.reveal(it.infoHash) },
+            it.meta.tmdbId && { label: t('library.details'), icon: IconFilm, onSelect: () => navigate(tv ? 'show' : 'movie', { id: it.meta.tmdbId, from: 'downloads' }) },
+            it.release?.name && { label: t('menu.copyName'), icon: IconCopy, onSelect: () => copyText(it.release.name) },
+            '-',
+            it.status !== 'done' && !inParty(it) && { label: t('downloads.cancel'), icon: IconTrash, danger: true, onSelect: () => run(() => api.downloads.remove(it.infoHash, true)) }
+          ])
+        }
         return (
-          <div key={it.infoHash} className="dl">
+          <div key={it.infoHash} className="dl" onContextMenu={menu}>
             <div className="thumb">{it.meta.posterPath && <img src={img(it.meta.posterPath, 'w185')} alt="" />}</div>
             <div style={{ minWidth: 0 }}>
               <div className="row" style={{ marginBottom: 8 }}>

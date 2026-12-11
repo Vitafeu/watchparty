@@ -117,12 +117,12 @@ export function episodeOf (file) {
  *
  * - Movie (`want` empty): the largest video, see {@link pickMainFile}.
  * - Episode: the video of that episode (the largest video if the names say nothing).
- * - Season pack (`want.episode` null): every video of that season.
+ * - Season pack (`want.episode` null): every video of that season, in episode order.
  *
  * @param {{ files: object[] }} torrent Torrent with its metadata.
  * @param {{ season: number, episode: number|null }|null} [want] Wanted episode or season of a series.
- * @returns {{ files: object[], episodes: Array<{ season: number|null, episode: number|null, filePath: string, fileSize: number }> }|null}
- *   Selected files and, for a series, what each one is; null if the torrent has no video.
+ * @returns {{ files: object[], episodes: object[] }|null} Selected files and, for a series, the
+ *   episodes of the torrent (see {@link episodeStates}); null if the torrent has no video.
  */
 export function pickFiles (torrent, want = null) {
   if (!want) {
@@ -139,20 +139,48 @@ export function pickFiles (torrent, want = null) {
     chosen = [largest(same.length ? same : tagged)]
   } else {
     const season = tagged.filter((x) => x.episode && (x.season === null || x.season === want.season))
-    chosen = season.length ? season : tagged
+    chosen = season.length ? season.sort((a, b) => a.episode - b.episode) : tagged
   }
   const keep = new Set(chosen.map((x) => x.f))
   for (const f of torrent.files) if (!keep.has(f)) f.deselect()
   for (const f of keep) f.select()
-  return {
-    files: chosen.map((x) => x.f),
-    episodes: chosen.map((x) => ({
-      season: x.season ?? want.season,
-      episode: x.episode ?? (want.episode || null),
-      filePath: x.f.path,
-      fileSize: x.f.length
-    }))
+  // Remembered on the torrent, for the episode list and for the completion of each file
+  torrent._wpTags = new Map(tagged.map((x) => [x.f, { season: x.season ?? want.season, episode: x.episode ?? (keep.has(x.f) ? want.episode || null : null) }]))
+  torrent._wpChosen = keep
+  return { files: chosen.map((x) => x.f), episodes: episodeStates(torrent) }
+}
+
+/**
+ * Episodes of a series torrent to record in the library: the files chosen for download,
+ * and any other episode already complete on disk (for instance after a watch party on a
+ * single episode of a pack that was downloaded before).
+ *
+ * @param {{ files: object[], _wpTags?: Map, _wpChosen?: Set }} torrent Torrent after {@link pickFiles}.
+ * @returns {Array<{ season: number|null, episode: number|null, filePath: string, fileSize: number, complete: boolean }>}
+ *   Episodes in season and episode order.
+ */
+export function episodeStates (torrent) {
+  const tags = torrent._wpTags
+  if (!tags) return []
+  const out = []
+  for (const [f, tag] of tags) {
+    const complete = f.progress >= 1
+    if (!torrent._wpChosen?.has(f) && !complete) continue
+    if (!tag.episode && !torrent._wpChosen?.has(f)) continue
+    out.push({ season: tag.season, episode: tag.episode, filePath: f.path, fileSize: f.length, complete })
   }
+  return out.sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0))
+}
+
+/**
+ * @param {{ _wpTags?: Map }} torrent Torrent after {@link pickFiles}.
+ * @returns {string} Short signature of which episodes are complete (changes when one completes).
+ */
+export function completionKey (torrent) {
+  if (!torrent._wpTags) return ''
+  let k = ''
+  for (const f of torrent._wpTags.keys()) k += f.progress >= 1 ? '1' : '0'
+  return k
 }
 
 /**

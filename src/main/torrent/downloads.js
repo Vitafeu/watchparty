@@ -8,7 +8,7 @@
 
 import WebTorrent from 'webtorrent'
 import { EventEmitter } from 'node:events'
-import { destroyAsync, pickFiles, fileGroup, targetProblem, topLevelName, torrentFiles } from './util.js'
+import { destroyAsync, pickFiles, fileGroup, targetProblem, topLevelName, torrentFiles, episodeStates, completionKey, episodeOf, VIDEO_EXT } from './util.js'
 import { infoHashFromMagnet, sanitizeMagnet } from '../sources/magnet.js'
 import { t } from '../i18n.js'
 
@@ -247,6 +247,12 @@ export class DownloadManager extends EventEmitter {
       return
     }
     for (const [infoHash, entry] of this.active) {
+      // Season pack: each episode becomes watchable as soon as its own file is complete
+      const key = entry.file ? completionKey(entry.torrent) : ''
+      if (key && key !== entry.epKey) {
+        entry.epKey = key
+        await this.library.upsert(infoHash, { episodes: episodeStates(entry.torrent) }).catch(() => {})
+      }
       if (entry.file && entry.file.progress >= 1 && !entry.completing) {
         entry.completing = true
         await this.library.upsert(infoHash, { status: 'done', completedAt: Date.now(), error: null })
@@ -281,6 +287,46 @@ export class DownloadManager extends EventEmitter {
       }
     }
     return out
+  }
+
+  /**
+   * Looks on disk for every complete episode of a series download (for instance the rest
+   * of a season pack after a watch party on one episode). Each piece is checked against
+   * the saved .torrent, with a client that has no network at all; nothing is downloaded.
+   *
+   * @param {string} infoHash Info hash of a series in the library.
+   * @returns {Promise<number>} Number of complete episodes found.
+   * @throws {Error} If the download is unknown, not a series, or has no saved .torrent.
+   */
+  async verifyEpisodes (infoHash) {
+    const item = this.library.get(infoHash)
+    if (!item || item.meta?.mediaType !== 'tv') throw new Error(t('err.notInLibrary'))
+    if (this.active.has(infoHash)) return item.episodes?.filter((e) => e.complete !== false).length ?? 0
+    const buf = await this.library.torrentFile(infoHash)
+    if (!buf) throw new Error(t('err.noSavedSource'))
+    const client = new WebTorrent({ dht: false, tracker: false, lsd: false, utPex: false, webSeeds: false, torrentPort: 0 })
+    client.on('error', () => {})
+    try {
+      const torrent = client.add(buf, { path: item.dir, deselect: true, paused: true })
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(t('err.verifyTimeout'))), 15 * 60 * 1000)
+        torrent.once('ready', () => { clearTimeout(timer); resolve() })
+        torrent.once('error', (e) => { clearTimeout(timer); reject(e) })
+      })
+      const found = torrent.files
+        .filter((f) => VIDEO_EXT.test(f.name) && f.progress >= 1)
+        .map((f) => ({ f, ...episodeOf(f) }))
+        .filter((x) => x.episode)
+        .map((x) => ({ season: x.season ?? item.want?.season ?? null, episode: x.episode, filePath: x.f.path, fileSize: x.f.length, complete: true }))
+      // Episodes still downloading (listed but not complete) stay in the list
+      const paths = new Set(found.map((e) => e.filePath))
+      const pending = (item.episodes ?? []).filter((e) => e.complete === false && !paths.has(e.filePath))
+      const episodes = [...found, ...pending].sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0))
+      if (found.length) await this.library.upsert(infoHash, { episodes })
+      return found.length
+    } finally {
+      await destroyAsync(client)
+    }
   }
 
   /**

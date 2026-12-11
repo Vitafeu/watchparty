@@ -10,8 +10,11 @@ import { useRouter } from '../lib/router.jsx'
 import { img, fmtRuntime, fmtPercent, RES_LABEL, epLabel } from '../lib/format.js'
 import ReleaseList from '../components/ReleaseList.jsx'
 import { PosterRow } from '../components/Poster.jsx'
+import { FavoriteButton } from '../lib/menus.jsx'
 import { Empty, Loading, Progress, Tabs } from '../components/ui.jsx'
-import { IconBack, IconPlay, IconUsers, IconSearch, IconDownload, IconX } from '../components/Icons.jsx'
+import { IconBack, IconPlay, IconUsers, IconSearch, IconDownload, IconX, IconCopy, IconFolder } from '../components/Icons.jsx'
+import { openMenu } from '../components/ContextMenu.jsx'
+import { copyText } from '../lib/menus.jsx'
 
 /**
  * Versions of one episode, or season packs, found on the sources.
@@ -48,7 +51,7 @@ function Versions ({ show, want }) {
       }
     })
 
-  // A watch party plays one file: only for an episode, not for a whole season
+  // Watch party on this episode, or on the whole season (episode after episode)
   const party = (r) =>
     run(async () => {
       setBusyId(r.id)
@@ -66,7 +69,7 @@ function Versions ({ show, want }) {
       {data.noSources && <div className="alert warn">{t('movie.noSources')}</div>}
       {data.errors?.map((e) => <div key={e.source} className="alert warn" style={{ marginBottom: 10 }}>{e.source}: {e.message}</div>)}
       {data.results.length + data.hidden.length > 0
-        ? <ReleaseList data={data} busyId={busyId} onDownload={download} onParty={want.episode ? party : undefined} />
+        ? <ReleaseList data={data} busyId={busyId} onDownload={download} onParty={party} partyLabel={want.episode ? undefined : t('show.seasonParty')} />
         : !data.noSources && (
           <Empty icon={IconSearch} title={t('show.noVersions', { code })}>
             {t('show.noVersionsHint', { query: `${show.originalTitle || show.title} ${code}` })}
@@ -127,6 +130,17 @@ export default function Show ({ id }) {
     }
   }
 
+  // Download that holds the most episodes of this season: a watch party can cover the whole season
+  let seasonItem = null
+  let seasonCount = 0
+  for (const it of library) {
+    if (it.meta?.mediaType !== 'tv' || it.meta.tmdbId !== id || it.status === 'error') continue
+    const n = it.episodes.filter((e) => e.season === season && e.episode).length
+    if (n > seasonCount) { seasonItem = it; seasonCount = n }
+  }
+  const partyOn = (infoHash, want) => run(async () => { await api.party.create({ from: { type: 'library', infoHash, want } }); navigate('party') })
+  const seasonParty = seasonItem && (() => partyOn(seasonItem.infoHash, { season, episode: null }))
+
   const today = new Date().toISOString().slice(0, 10)
   const fmtDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' })
   const current = show.seasons.find((x) => x.number === season)
@@ -142,7 +156,7 @@ export default function Show ({ id }) {
         <div className="movie-head">
           <div className="poster-lg">{show.posterPath && <img src={img(show.posterPath, 'w500')} alt="" />}</div>
           <div>
-            <h1>{show.title}</h1>
+            <div className="title-row"><h1>{show.title}</h1><FavoriteButton item={{ ...show, mediaType: 'tv' }} /></div>
             <div className="movie-meta">
               {years && <span>{years}</span>}
               <span>{t('show.seasonsCount', { count: show.seasons.filter((x) => x.number > 0).length })}</span>
@@ -165,6 +179,9 @@ export default function Show ({ id }) {
             />
             <span className="row">
               {info?.target && <span className="pill">{t('movie.yourScreen', { res: RES_LABEL(info.target) })}</span>}
+              {seasonParty && (
+                <button className="btn btn-sm btn-ghost" onClick={seasonParty} title={t('show.seasonPartyHint')}><IconUsers />{t('show.seasonParty')}</button>
+              )}
               {season > 0 && (
                 seasonPack
                   ? <span className="pill warn">{t('show.seasonDownloading')}</span>
@@ -193,8 +210,23 @@ export default function Show ({ id }) {
                 const live = mine ? downloads[mine.item.infoHash] : null
                 const upcoming = e.airDate && e.airDate > today
                 const want = { season, episode: e.number }
+                const code = epLabel(season, e.number)
+                // Right click on an episode
+                const menu = (ev) => {
+                  ev.preventDefault()
+                  openMenu(ev, [
+                    { title: `${code} · ${e.name}` },
+                    mine?.available && { label: t('common.watch'), icon: IconPlay, onSelect: () => run(() => api.library.play(mine.item.infoHash, want)) },
+                    mine?.available && { label: t('show.episodeParty'), icon: IconUsers, onSelect: () => partyOn(mine.item.infoHash, want) },
+                    seasonParty && { label: t('show.seasonParty'), icon: IconUsers, onSelect: seasonParty },
+                    mine?.available && { label: t('library.showInFolder'), icon: IconFolder, onSelect: () => run(() => api.library.reveal(mine.item.infoHash, want)) },
+                    !mine && !seasonPack && !upcoming && { label: t('show.versions'), icon: IconSearch, onSelect: () => setOpen(e.number) },
+                    '-',
+                    { label: t('menu.copyTitle'), icon: IconCopy, onSelect: () => copyText(`${show.title} ${code}${e.name ? ' - ' + e.name : ''}`) }
+                  ])
+                }
                 return (
-                  <li key={e.number} className={'episode' + (open === e.number ? ' open' : '') + (upcoming ? ' upcoming' : '')}>
+                  <li key={e.number} className={'episode' + (open === e.number ? ' open' : '') + (upcoming ? ' upcoming' : '')} onContextMenu={menu}>
                     <div className="ep-still">
                       {e.stillPath ? <img src={img(e.stillPath, 'w300')} alt="" loading="lazy" /> : <span>{e.number}</span>}
                     </div>

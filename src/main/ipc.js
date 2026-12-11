@@ -15,6 +15,7 @@ import { openVisible } from './services/http.js'
 import { normalizeUrl } from './sources/html/detect.js'
 import { t } from './i18n.js'
 
+const EDIT_CMDS = new Set(['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'])
 const HASH_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/
 const EXTERNAL_HOSTS = new Set(['www.themoviedb.org', 'themoviedb.org', 'github.com', 'wiki.servarr.com', 'prowlarr.com'])
 
@@ -133,6 +134,15 @@ export function registerIpc (ctx) {
     if (patch?.tmdb) tmdb.clearCache()
     return out
   })
+  handle('favorites:toggle', (m) => {
+    const c = movieArg(m)
+    return settings.toggleFavorite({ ...c, id: c.tmdbId })
+  })
+  handle('edit:run', (cmd) => {
+    // Edit commands of the text fields' context menu, run on the app page itself
+    if (!EDIT_CMDS.has(cmd)) return
+    getWin()?.webContents[cmd]()
+  })
   handle('settings:pickDownloadDir', async () => {
     const res = await dialog.showOpenDialog(getWin(), {
       title: t('dialog.moviesFolder'),
@@ -235,9 +245,15 @@ export function registerIpc (ctx) {
     await player.open(p, { title: ep?.episode ? `${name} S${pad(ep.season)}E${pad(ep.episode)}` : name })
     library.markPlayed(ih)
   })
-  handle('library:reveal', (ih) => {
-    const p = library.revealPath(hash(ih))
+  handle('library:reveal', (ih, episode) => {
+    const ep = cleanWant(episode)
+    const p = library.revealPath(hash(ih), ep?.episode ? ep : null)
     if (p) shell.showItemInFolder(p)
+  })
+  handle('library:verify', (ih) => {
+    hash(ih)
+    if (party.active && party.infoHash === ih) return null // the watch party keeps the list up to date itself
+    return downloads.verifyEpisodes(ih)
   })
   handle('library:remove', (ih, deleteFiles) => downloads.remove(hash(ih), !!deleteFiles))
   handle('library:openFolder', () => shell.openPath(settings.get().downloadDir))
@@ -251,10 +267,11 @@ export function registerIpc (ctx) {
    * @returns {object|null} Clean description, or null for an empty room.
    * @throws {Error} If the type is unknown or a field is invalid.
    */
+  const epNum = (n) => (Number.isInteger(n) && n > 0 && n < 5000 ? n : null)
   const partyFrom = (from) => {
     if (!from) return null
-    if (from.type === 'result') return { type: 'result', resultId: str(from.resultId, 64), movie: from.movie ? movieArg(from.movie) : null, want: cleanWant(from.want) }
-    if (from.type === 'library') return { type: 'library', infoHash: hash(from.infoHash), want: cleanWant(from.want) }
+    if (from.type === 'result') return { type: 'result', resultId: str(from.resultId, 64), movie: from.movie ? movieArg(from.movie) : null, want: cleanWant(from.want), ep: epNum(from.ep) }
+    if (from.type === 'library') return { type: 'library', infoHash: hash(from.infoHash), want: cleanWant(from.want), ep: epNum(from.ep) }
     if (from.type === 'magnet') return { type: 'magnet', magnet: str(from.magnet, 8000) }
     throw new Error(t('err.invalidSource'))
   }
@@ -263,6 +280,7 @@ export function registerIpc (ctx) {
   handle('party:join', (opts) => party.join({ code: str(opts?.code, 64), name: str(opts?.name, 24) }))
   handle('party:leave', () => party.leave())
   handle('party:share', (from) => party.shareFrom(partyFrom(from)))
+  handle('party:episode', (ep) => party.setEpisode(epNum(ep)))
   handle('party:pickTorrent', async () => {
     const res = await dialog.showOpenDialog(getWin(), { properties: ['openFile'], filters: [{ name: 'Torrent', extensions: ['torrent'] }] })
     if (res.canceled || !res.filePaths[0]) return null

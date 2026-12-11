@@ -59,7 +59,15 @@ const validPort = (p) => Number.isInteger(p) && p > 0 && p < 65536
  * @returns {boolean} True if the info hash, phase and progress are valid.
  */
 const validProg = (m) =>
-  (m.ih === null || (typeof m.ih === 'string' && HASH_RE.test(m.ih))) && PHASES.has(m.phase) && Number.isFinite(m.progress)
+  (m.ih === null || (typeof m.ih === 'string' && HASH_RE.test(m.ih))) && PHASES.has(m.phase) && Number.isFinite(m.progress) &&
+  (m.full === undefined || typeof m.full === 'boolean') && (m.ep === undefined || m.ep === null || validEp(m.ep))
+/**
+ * @param {*} n Episode number.
+ * @returns {boolean} True for a plausible episode number.
+ */
+const validEp = (n) => Number.isInteger(n) && n > 0 && n < 5000
+/** @returns {object} Download state of a member who has nothing. */
+const idleState = () => ({ ih: null, phase: 'idle', progress: 0, full: false, ep: null })
 /**
  * @param {string} ip IPv4 or IPv6 address.
  * @param {number} port Port.
@@ -98,13 +106,18 @@ export class PartyController extends EventEmitter {
     this.torrents.on('update', (u) => this.#onTorrentUpdate(u))
     this.torrents.on('ready-info', (info) => this.#onReadyInfo(info).catch((e) => console.log('[party] library', e.message)))
     this.torrents.on('net', () => this.#push())
+    // Season: each episode is recorded in the library as soon as it is complete
+    this.torrents.on('episodes', ({ infoHash, episodes }) => {
+      if (this.library.get(infoHash)) this.library.upsert(infoHash, { episodes }).catch(() => {})
+      this.#push()
+    })
     this.torrents.on('error', (e) => this.#error(e))
     // Torrent refused (existing files, hidden name, no video): nothing is downloaded
     this.torrents.on('rejected', () => {
       this.torrents.stop().catch(() => {})
       this.readyPath = null
       this.lastTorrent = null
-      this.myState = { ih: null, phase: 'idle', progress: 0 }
+      this.myState = idleState()
       this.#broadcastProgress(true)
       this.#evaluate()
     })
@@ -121,9 +134,9 @@ export class PartyController extends EventEmitter {
     this.peerWatching = new Map()
     this.peerVoice = new Map() // id -> { on, muted }
     this.myVoice = { on: false, muted: false }
-    this.myState = { ih: null, phase: 'idle', progress: 0 }
+    this.myState = idleState()
     this.myWatching = false
-    this.summary = { allDone: false, done: 0, total: 1, hasTorrent: false }
+    this.summary = { allDone: false, allFull: false, done: 0, total: 1, hasTorrent: false }
     this.lastProgSent = { at: 0, phase: null, ih: null }
     this.lastTorrent = null
     this.desiredNet = null
@@ -164,6 +177,9 @@ export class PartyController extends EventEmitter {
       torrent: this.lastTorrent,
       meta: this.currentSource?.meta ?? null,
       want: this.currentSource?.want ?? null,
+      // Season party: episode being watched and episodes of the season
+      episode: this.torrents.info?.episode ?? this.currentSource?.ep ?? null,
+      season: this.currentSource?.want && !this.currentSource.want.episode ? this.torrents.episodeList() : null,
       watching: this.myWatching,
       canControl: !!room?.host || !!this.options.guestControl,
       chat: this.chat,
@@ -215,6 +231,7 @@ export class PartyController extends EventEmitter {
         me,
         phase: s?.phase ?? 'idle',
         progress: s?.progress ?? 0,
+        full: !!s?.full,
         watching: me ? this.myWatching : !!this.peerWatching.get(p.id),
         voice: me ? { ...this.myVoice } : this.peerVoice.get(p.id) ?? { on: false, muted: false }
       }
@@ -256,7 +273,8 @@ export class PartyController extends EventEmitter {
 
   /** @returns {object} `prog` message with our download state. */
   #progMsg () {
-    return { t: 'prog', ih: this.myState.ih, phase: this.myState.phase, progress: this.myState.progress }
+    const s = this.myState
+    return { t: 'prog', ih: s.ih, phase: s.phase, progress: s.progress, full: s.full, ep: s.ep }
   }
 
   /**
@@ -267,27 +285,34 @@ export class PartyController extends EventEmitter {
   #broadcastProgress (force = false) {
     if (!this.room) return
     const now = Date.now()
-    const changed = this.lastProgSent.phase !== this.myState.phase || this.lastProgSent.ih !== this.myState.ih
-    if (!force && !changed && now - this.lastProgSent.at < 1000) return
-    this.lastProgSent = { at: now, phase: this.myState.phase, ih: this.myState.ih }
+    const s = this.myState
+    const last = this.lastProgSent
+    const changed = last.phase !== s.phase || last.ih !== s.ih || last.full !== s.full || last.ep !== s.ep
+    if (!force && !changed && now - last.at < 1000) return
+    this.lastProgSent = { at: now, phase: s.phase, ih: s.ih, full: s.full, ep: s.ep }
     this.room.broadcast(this.#progMsg())
   }
 
   /**
-   * Has everyone finished? If so, the torrent network is cut; if someone arrives later,
-   * it is reopened in private mode (room members only).
+   * Can everyone watch the current episode? Has everyone got every file? Once everyone
+   * has everything, the torrent network is cut; if someone arrives later, it is reopened
+   * in private mode (room members only).
    */
   #evaluate () {
     if (!this.room) return
-    const others = this.lastPeers.filter((p) => p.id !== this.room.myId)
-    const isDone = (s) => s && s.ih && s.ih === this.myState.ih && s.phase === 'done'
-    const doneCount = (this.myState.phase === 'done' ? 1 : 0) + others.filter((p) => isDone(this.peerStates.get(p.id))).length
+    const me = this.myState
+    const others = this.lastPeers.filter((p) => p.id !== this.room.myId).map((p) => this.peerStates.get(p.id))
+    const same = (s) => s && s.ih && s.ih === me.ih
+    const isDone = (s) => same(s) && s.phase === 'done' && (s.ep ?? null) === (me.ep ?? null)
+    const doneCount = (me.phase === 'done' ? 1 : 0) + others.filter(isDone).length
     const total = others.length + 1
-    const allDone = !!this.currentSource && this.myState.phase === 'done' && doneCount === total
-    this.summary = { allDone, done: doneCount, total, hasTorrent: !!this.currentSource }
+    const allDone = !!this.currentSource && me.phase === 'done' && doneCount === total
+    // For a movie or an episode, "full" is the same as "done"; for a season, every episode
+    const allFull = allDone && me.full && others.every((s) => same(s) && s.full)
+    this.summary = { allDone, allFull, done: doneCount, total, hasTorrent: !!this.currentSource }
 
-    if (allDone) this.desiredNet = 'offline'
-    else if (this.torrents.netState === 'offline' && this.myState.phase === 'done') this.desiredNet = 'room'
+    if (allFull) this.desiredNet = 'offline'
+    else if (this.torrents.netState === 'offline' && me.full) this.desiredNet = 'room'
     else this.desiredNet = null
     this.#runNet()
     this.#push()
@@ -319,10 +344,12 @@ export class PartyController extends EventEmitter {
     this.myState = {
       ih: u.infoHash ?? this.myState.ih,
       phase: u.phase,
-      progress: u.phase === 'done' ? 1 : u.progress ?? 0
+      progress: u.phase === 'done' ? 1 : u.progress ?? 0,
+      full: u.phase === 'done' && u.full !== false,
+      ep: u.episode ?? null
     }
     this.lastTorrent = u
-    if (u.phase === 'done' && u.infoHash) {
+    if (this.myState.full && u.infoHash) {
       const item = this.library.get(u.infoHash)
       if (item && item.status !== 'done') {
         this.library.upsert(u.infoHash, { status: 'done', completedAt: Date.now(), error: null }).catch(() => {})
@@ -346,7 +373,8 @@ export class PartyController extends EventEmitter {
       rootName,
       files,
       episodes,
-      want: src?.want ?? prev?.want ?? null,
+      // A season stays a season in the library, even after a party on one of its episodes
+      want: prev?.want && !prev.want.episode ? prev.want : src?.want ?? prev?.want ?? null,
       filePath,
       fileSize,
       meta: src?.meta ? src.meta : prev?.meta ?? { title: rootName },
@@ -456,9 +484,19 @@ export class PartyController extends EventEmitter {
         break
       case 'prog':
         if (validProg(m)) {
-          this.peerStates.set(peer.id, { ih: m.ih, phase: m.phase, progress: Math.min(Math.max(m.progress, 0), 1) })
+          this.peerStates.set(peer.id, {
+            ih: m.ih,
+            phase: m.phase,
+            progress: Math.min(Math.max(m.progress, 0), 1),
+            full: m.full ?? m.phase === 'done',
+            ep: m.ep ?? null
+          })
           this.#evaluate()
         }
+        break
+      case 'episode':
+        // Season party: the host changes the episode
+        if (peer.host && (m.ep === null || validEp(m.ep))) this.#applyEpisode(m.ep)
         break
       case 'torrent':
         // A torrent is accepted only from the host
@@ -488,13 +526,15 @@ export class PartyController extends EventEmitter {
       release: msg.release && typeof msg.release.name === 'string' ? { name: msg.release.name.slice(0, 300) } : null,
       want: meta?.mediaType === 'tv' ? cleanWant(msg.want) : null
     }
+    // Season party: episode watched first (null = the first one of the season)
+    clean.ep = clean.want && !clean.want.episode && validEp(msg.ep) ? msg.ep : null
     this.currentSource = clean
     this.readyPath = null
     this.lastTorrent = null
     this.error = null
     this.#setWatching(false)
     this.player.quit()
-    this.myState = { ih: clean.ih, phase: 'metadata', progress: 0 }
+    this.myState = { ...idleState(), ih: clean.ih, phase: 'metadata' }
     this.#broadcastProgress(true)
     this.#evaluate()
 
@@ -505,10 +545,10 @@ export class PartyController extends EventEmitter {
 
     try {
       const source = clean.magnet ?? Buffer.from(clean.file, 'base64')
-      await this.torrents.start(source, { dir, want: clean.want })
+      await this.torrents.start(source, { dir, want: clean.want, episode: clean.ep })
     } catch (e) {
       this.currentSource = null
-      this.myState = { ih: null, phase: 'idle', progress: 0 }
+      this.myState = idleState()
       this.#broadcastProgress(true)
       this.#evaluate()
       throw e
@@ -594,7 +634,8 @@ export class PartyController extends EventEmitter {
         file: src.torrent ? src.torrent.toString('base64') : undefined,
         meta: from.movie ?? { title: parseRelease(r.name).title || r.name, year: parseRelease(r.name).year },
         release: { name: r.name },
-        want: from.want ?? null
+        want: from.want ?? null,
+        ep: from.ep ?? null
       })
     }
     if (from?.type === 'library') {
@@ -602,12 +643,15 @@ export class PartyController extends EventEmitter {
       if (!item) throw new Error(t('err.notInLibrary'))
       const torrent = await this.library.torrentFile(item.infoHash)
       if (!torrent && !item.magnet) throw new Error(t('err.noSavedSource'))
-      // Series: the party plays one episode, so a season pack needs the episode to watch
+      // Series: one episode, or the whole season (the missing episodes are downloaded too)
       let want = null
       if (item.meta?.mediaType === 'tv') {
         const eps = item.episodes ?? []
-        want = from.want?.episode ? from.want : eps.length === 1 ? { season: eps[0].season, episode: eps[0].episode } : null
-        if (!want?.episode && eps.length > 1) throw new Error(t('err.chooseEpisode'))
+        const seasons = [...new Set(eps.map((e) => e.season).concat(item.want?.season ?? []).filter((n) => n !== null))]
+        if (from.want) want = from.want
+        else if (eps.length === 1) want = { season: eps[0].season, episode: eps[0].episode }
+        else if (seasons.length === 1) want = { season: seasons[0], episode: null }
+        else throw new Error(t('err.chooseEpisode'))
       }
       return this.#share({
         t: 'torrent',
@@ -617,7 +661,8 @@ export class PartyController extends EventEmitter {
         magnet: torrent ? undefined : item.magnet,
         meta: item.meta,
         release: item.release ? { name: item.release.name } : null,
-        want
+        want,
+        ep: from.ep ?? null
       })
     }
     if (from?.type === 'magnet') {
@@ -663,11 +708,46 @@ export class PartyController extends EventEmitter {
     if (!this.readyPath) return
     if (!this.summary.allDone) throw new Error(t('err.notAllDone'))
     const w = this.currentSource?.want
+    const ep = w?.episode ?? this.torrents.info?.episode
     const pad = (n) => String(n).padStart(2, '0')
     const title = this.currentSource?.meta?.title
-    await this.player.open(this.readyPath, { title: w?.episode ? `${title} S${pad(w.season)}E${pad(w.episode)}` : title })
+    await this.player.open(this.readyPath, { title: w && ep ? `${title} S${pad(w.season)}E${pad(ep)}` : title })
     this.#setWatching(true)
     if (this.room?.host && this.options.autoLaunch) this.room.broadcast({ t: 'launch' })
+  }
+
+  /**
+   * Host only, season party: moves the room to another episode of the season.
+   *
+   * @param {number|null} ep Episode number.
+   * @throws {Error} If we are not the host or the party is not a season.
+   */
+  setEpisode (ep) {
+    const src = this.currentSource
+    if (!this.room?.host) throw new Error(t('err.hostOnly'))
+    if (!src?.want || src.want.episode || !(ep === null || validEp(ep))) return
+    this.#applyEpisode(ep)
+    this.room.broadcast({ t: 'episode', ep })
+  }
+
+  /**
+   * Switches to another episode of the season: the player closes, and the new episode
+   * gets the download priority.
+   *
+   * @param {number|null} ep Episode number.
+   */
+  #applyEpisode (ep) {
+    const src = this.currentSource
+    if (!src?.want || src.want.episode) return
+    if ((this.torrents.info?.episode ?? src.ep) === ep && src.ep === ep) return
+    src.ep = ep // late arrivals receive the right episode with the torrent message
+    this.#setWatching(false)
+    this.player.quit()
+    this.torrents.setEpisode(ep)
+    this.#broadcastProgress(true)
+    this.#evaluate()
+    const code = 'S' + String(src.want.season).padStart(2, '0') + 'E' + String(ep ?? 1).padStart(2, '0')
+    this.#say('•', t('party.episodeChanged', { ep: code }))
   }
 
   /**

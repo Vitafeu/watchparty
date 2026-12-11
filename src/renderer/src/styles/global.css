@@ -262,8 +262,9 @@ input[type='checkbox'] { accent-color: var(--beam); width: 16px; height: 16px; }
 /* ---------- Posters: prints pinned in the lobby ---------- */
 .poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 26px 20px; }
 .poster { position: relative; cursor: pointer; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; width: 100%; }
-.poster .img { position: relative; aspect-ratio: 2 / 3; border-radius: var(--r-print); overflow: hidden; background: var(--seat); transition: filter 0.2s, box-shadow 0.2s; filter: saturate(0.92) brightness(0.94); }
-.poster .img img { width: 100%; height: 100%; object-fit: cover; }
+.poster .img { position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: var(--r-print); overflow: hidden; background: var(--seat); transition: filter 0.2s, box-shadow 0.2s; filter: saturate(0.92) brightness(0.94); }
+/* The picture never sets the size of the print: every poster has the same frame */
+.poster .img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .poster:hover .img, .poster:focus-visible .img { filter: none; box-shadow: 0 0 0 2px var(--beam), 0 0 32px rgba(244, 184, 96, 0.22); }
 .poster:focus-visible { outline: none; }
 .poster .noimg {
@@ -279,13 +280,19 @@ input[type='checkbox'] { accent-color: var(--beam); width: 16px; height: 16px; }
 .poster .overlay-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; }
 
 .rowx { position: relative; }
-.rowx-track { display: grid; grid-auto-flow: column; grid-auto-columns: 156px; gap: 20px; overflow-x: auto; scroll-snap-type: x proximity; padding: 4px 4px 14px; scrollbar-width: none; }
+.rowx-track {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 156px; gap: 20px; align-items: start;
+  overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+  /* Room for the light around a hovered poster (a scrolling box clips everything that
+     overflows it), taken back with negative margins so the row stays aligned */
+  padding: 24px 36px 30px; margin: -24px -36px -16px; scroll-padding-inline: 36px;
+}
 .rowx-track::-webkit-scrollbar { display: none; }
 .rowx-track > * { scroll-snap-align: start; }
-.rowx-nav { position: absolute; top: 34%; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--beam); color: var(--velvet); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity 0.2s; z-index: 2; }
+.rowx-nav { position: absolute; top: 36%; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--beam); color: var(--velvet); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity 0.2s; z-index: 2; }
 .rowx:hover .rowx-nav, .rowx-nav:focus-visible { opacity: 1; }
-.rowx-nav.l { left: -12px; }
-.rowx-nav.r { right: -12px; }
+.rowx-nav.l { left: -14px; }
+.rowx-nav.r { right: -14px; }
 .rowx-nav svg { width: 18px; height: 18px; }
 
 /* ---------- Home: what is on screen tonight ---------- */
@@ -359,7 +366,8 @@ input[type='checkbox'] { accent-color: var(--beam); width: 16px; height: 16px; }
 
 /* Library: episodes of a series in the dialog */
 .ep-list { display: flex; flex-direction: column; gap: 14px; max-height: 52vh; overflow-y: auto; padding-right: 4px; }
-.ep-season { font-family: var(--marquee); font-size: 22px; font-weight: 800; text-transform: uppercase; color: var(--dust); margin-bottom: 4px; }
+.ep-season { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-family: var(--marquee); font-size: 22px; font-weight: 800; text-transform: uppercase; color: var(--dust); margin-bottom: 4px; }
+.ep-season .btn { font-family: var(--text); text-transform: none; font-size: 12.5px; font-weight: 600; }
 .ep-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto auto auto auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--aisle); }
 .ep-code { font-family: var(--marquee); font-size: 20px; font-weight: 800; color: var(--beam); }
 
@@ -687,3 +695,79 @@ body::after {
 }
 .avatar .mic.off { color: var(--alarm); }
 .avatar .mic svg { width: 11px; height: 11px; }
+
+/* ---------- Favorites ---------- */
+/* A small heart pinned at the bottom corner of the print */
+.poster .fav-mark {
+  position: absolute; bottom: 6px; right: 6px; display: grid; place-items: center;
+  width: 24px; height: 24px; border-radius: 50%; background: var(--velvet); color: var(--alarm);
+}
+.poster .fav-mark svg { fill: currentColor; }
+.title-row { display: flex; align-items: flex-end; gap: 18px; }
+.title-row h1 { min-width: 0; }
+.fav-btn {
+  flex: none; display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 6px;
+  border-radius: 50%; border: 1px solid var(--curtain); background: rgba(22, 12, 16, 0.6); color: var(--dust);
+  cursor: pointer; transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.fav-btn:hover { color: var(--screen); border-color: var(--dust); }
+.fav-btn.on { color: var(--alarm); border-color: rgba(232, 112, 92, 0.45); }
+.fav-btn.on svg { fill: currentColor; animation: heart 0.4s var(--dimmer); }
+@keyframes heart { 40% { transform: scale(1.3); } }
+
+/* ---------- Context menus ---------- */
+/* An usher's card: a dark slip lit from above, the chosen line under the beam */
+.ctx-menu {
+  position: fixed; z-index: 1000; min-width: 220px; max-width: 320px; padding: 6px;
+  background: var(--seat); border: 1px solid var(--curtain); border-radius: var(--r-control);
+  box-shadow: 0 1px 0 rgba(239, 230, 218, 0.05) inset, 0 18px 50px rgba(0, 0, 0, 0.55);
+  animation: ctx-open 0.14s var(--dimmer); outline: none;
+}
+@keyframes ctx-open { from { opacity: 0; transform: scale(0.96); } }
+.ctx-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 4px;
+  background: none; color: var(--screen); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.ctx-item:hover:not(:disabled), .ctx-item:focus-visible { background: var(--beam-glow); color: var(--beam); outline: none; }
+.ctx-item:disabled { color: var(--ash); cursor: default; }
+.ctx-item.danger { color: var(--alarm); }
+.ctx-item.danger:hover:not(:disabled), .ctx-item.danger:focus-visible { background: rgba(232, 112, 92, 0.12); color: var(--alarm); }
+.ctx-ico { display: grid; place-items: center; width: 16px; flex: none; color: var(--dust); }
+.ctx-item:hover:not(:disabled) .ctx-ico, .ctx-item:focus-visible .ctx-ico, .ctx-item.danger .ctx-ico { color: inherit; }
+.ctx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-hint { color: var(--ash); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ctx-sep { height: 1px; margin: 5px 4px; background: var(--aisle); }
+.ctx-title {
+  padding: 6px 10px 5px; color: var(--ash); font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
+  text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ctx-free { padding: 4px 10px 8px; }
+.ctx-volume { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.ctx-volume-head { display: flex; align-items: center; gap: 10px; color: var(--dust); }
+.ctx-volume-head span { flex: 1; }
+.ctx-volume-head b { color: var(--screen); font-variant-numeric: tabular-nums; font-weight: 600; }
+.ctx-volume input[type='range'] { width: 100%; accent-color: var(--beam); }
+
+/* ---------- Season party ---------- */
+.season-eps { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--aisle); display: flex; flex-direction: column; gap: 10px; }
+.season-eps-head { display: flex; justify-content: space-between; gap: 12px; }
+.season-eps-list { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Each episode is a small numbered ticket; its download fills it from the bottom */
+.season-ep {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  min-width: 38px; height: 34px; padding: 0 8px; overflow: hidden; isolation: isolate;
+  border: 1px solid var(--curtain); border-radius: 4px; background: var(--velvet-deep);
+  color: var(--dust); font: inherit; font-family: var(--marquee); font-size: 17px; font-weight: 800; cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+.season-ep::before {
+  content: ''; position: absolute; inset: auto 0 0; height: calc(var(--p, 0) * 100%); z-index: -1;
+  background: rgba(95, 191, 143, 0.14); transition: height 0.5s var(--dimmer);
+}
+.season-ep.done { color: var(--screen); }
+.season-ep svg { color: var(--exit); }
+.season-ep:hover:not(:disabled) { border-color: var(--beam); color: var(--beam); }
+.season-ep.on { border-color: var(--beam); color: var(--velvet); background: var(--beam); cursor: default; }
+.season-ep.on::before { display: none; }
+.season-ep.on svg { color: var(--velvet); }
+.season-ep:disabled:not(.on) { cursor: default; }

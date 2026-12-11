@@ -8,6 +8,7 @@ import { useRouter } from '../lib/router.jsx'
 import { img, fmtRuntime, fmtPercent, RES_LABEL } from '../lib/format.js'
 import ReleaseList from '../components/ReleaseList.jsx'
 import { PosterRow } from '../components/Poster.jsx'
+import { FavoriteButton } from '../lib/menus.jsx'
 import { Empty, Loading, Progress } from '../components/ui.jsx'
 import { IconBack, IconPlay, IconUsers, IconSearch, IconRefresh } from '../components/Icons.jsx'
 
@@ -85,7 +86,7 @@ export default function Movie ({ id }) {
         <div className="movie-head">
           <div className="poster-lg">{movie.posterPath && <img src={img(movie.posterPath, 'w500')} alt="" />}</div>
           <div>
-            <h1>{movie.title}</h1>
+            <div className="title-row"><h1>{movie.title}</h1><FavoriteButton item={{ ...movie, mediaType: 'movie' }} /></div>
             <div className="movie-meta">
               {movie.year && <span>{movie.year}</span>}
               {movie.runtime ? <span>{fmtRuntime(movie.runtime)}</span> : null}

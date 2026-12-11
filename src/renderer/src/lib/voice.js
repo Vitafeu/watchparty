@@ -44,7 +44,8 @@ class VoiceEngine {
     this.running = false
     this.muted = false
     this.listeners = new Set()
-    this.state = { running: false, muted: false, me: { level: 0, open: false }, peers: {}, error: null }
+    this.volumes = new Map() // member id -> volume chosen for that member, 0..2
+    this.state = { running: false, muted: false, me: { level: 0, open: false }, peers: {}, volumes: {}, error: null }
     this.peers = new Map() // id -> { decoder, last }
     this.seq = 0
     this.ts = 0
@@ -113,6 +114,7 @@ class VoiceEngine {
     this.player.port.onmessage = (e) => e.data.levels && this.#emit({ peers: e.data.levels })
     this.gain = this.ctx.createGain()
     this.player.connect(this.gain).connect(this.ctx.destination)
+    for (const [id, gain] of this.volumes) this.player.port.postMessage({ id, gain })
 
     this.off = window.api.on('voice', (m) => this.#receive(m))
     this.running = true
@@ -146,6 +148,28 @@ class VoiceEngine {
    */
   setVolume (v) {
     if (this.gain) this.gain.gain.setTargetAtTime(Math.max(0, Math.min(2, v)), this.ctx.currentTime, 0.02)
+  }
+
+  /**
+   * Volume of one member only (1 = normal, 0 = silenced on this computer only).
+   *
+   * @param {string} id Member id.
+   * @param {number} v Volume, from 0 to 2.
+   */
+  setPeerVolume (id, v) {
+    const gain = Math.max(0, Math.min(2, Number(v) || 0))
+    if (this.volumes.get(id) === gain) return
+    this.volumes.set(id, gain)
+    this.player?.port.postMessage({ id, gain })
+    this.#emit({ volumes: Object.fromEntries(this.volumes) })
+  }
+
+  /**
+   * @param {string} id Member id.
+   * @returns {number} Volume chosen for that member (1 by default).
+   */
+  peerVolume (id) {
+    return this.volumes.get(id) ?? 1
   }
 
   /**

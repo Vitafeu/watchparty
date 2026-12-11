@@ -83,7 +83,27 @@ A series page lists its seasons and episodes (TMDB). For each episode, WatchPart
 sources for `Title S01E02` (TV search on Torznab, TV categories on Prowlarr) and ranks the versions
 like a movie; "Whole season" looks for season packs instead (`S01`, `Season 1`, `S01-S03`...).
 From a season pack, only the video files of that season are downloaded, and each one is recognized
-as an episode. The library shows one poster per series, and a watch party plays one episode at a time.
+as an episode. The library shows one poster per series.
+
+A watch party covers either one episode or a whole season. In a season party every episode of the
+season is downloaded; the host picks the episode everyone watches, its file goes first in the
+download queue and the next ones keep coming behind it. The torrent network is only cut once every
+member has the whole season. Each episode is added to the library as soon as its own file is complete,
+and every complete episode of a torrent is listed, even those that were not asked for. For a download
+recorded before this, "Find the episodes on disk" checks every file against the saved .torrent,
+with a client that has no network at all, and lists what is already there.
+
+## Context menus and My list
+
+A right click opens a menu almost everywhere: posters (open, add to My list, copy the title, TMDB page;
+in the library also watch, watch party, folder, pause or resume, delete), episodes, releases,
+downloads, the room (copy the code, leave), chat messages and members. A member's menu sets the
+volume of their voice on this computer only, or mutes them for you; the choice is remembered by
+nickname. Text fields get cut, copy, paste and select all. Menus work with the keyboard too
+(menu key or Shift+F10, arrows, Enter, Escape).
+
+My list (favorites) is a row at the top of the home page, filled from the menus or the heart on a
+movie or series page; it is stored with the settings (500 entries at most).
 
 ## Voice chat
 
