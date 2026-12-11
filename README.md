@@ -17,6 +17,8 @@ WatchParty provides no content. Users add their own sources and remain responsib
 
 The interface is available in English, French, German and Spanish (chosen on first launch, and in the settings).
 
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+
 ## Installation guide
 
 ### 1. Install WatchParty
@@ -126,7 +128,8 @@ Releases are built on each system (Windows for the installer, Linux for the AppI
 
 1. Put the mpv binaries in `vendor/mpv-win` (Windows) or `vendor/mpv-linux` (Linux): `scripts/check-vendor.mjs`
    refuses to build if they do not match `vendor/checksums.json`.
-2. Raise the version in `package.json` (e.g. `npm version 0.3.0 --no-git-tag-version`), commit and push to `main`.
+2. Raise the version in `package.json` (e.g. `npm version 0.3.0 --no-git-tag-version`), add its section to
+   `CHANGELOG.md`, commit and push to `main`.
 3. Create a GitHub token that can write to the repository: a fine-grained token limited to `Vitafeu/watchparty`
    with *Contents: Read and write*. Put it in the `GH_TOKEN` variable of your terminal only, never in a file of
    the project:

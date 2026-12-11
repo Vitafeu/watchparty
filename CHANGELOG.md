@@ -1,0 +1,63 @@
+# Changelog
+
+All notable changes to WatchParty. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.3.1] - 2026-12-11
+
+### Fixed
+- An error dialog ("Cannot read properties of null (reading '_debugId')") could appear at the end of a
+  download: a peer connection timer of the torrent library fired after the torrent was closed. The download
+  itself was not affected.
+
+### Documentation
+- The release guide now creates the draft release first, so that the uploads cannot end up in two drafts.
+
+## [0.3.0] - 2026-12-11
+
+First public release, and the first one that updates itself.
+
+### Added
+- **Automatic updates** from the GitHub releases (Windows installer and Linux AppImage): checked at startup and
+  every 6 hours, downloaded in the background, installed on restart or when the app quits.
+- **Series**: seasons and episodes from TMDB, versions per episode, season packs, one poster per series in the
+  library, "Find the episodes on disk" for older downloads.
+- **Watch Together** (the synchronized room, formerly "watch party"):
+  - a whole season or a single episode; the host picks the episode and the rest downloads behind it;
+  - next episode after a 10 s countdown, and a queue whose next item downloads in the background for everyone;
+  - chat, reactions and who paused, played or jumped, drawn over the video in mpv;
+  - "Wait for me" for any member (H in the player), and a pause when a watching member loses the connection;
+  - media picker with search, change of media at any time, players that follow the episode changes;
+  - auto-close option, invitation links (`watchparty://join/<code>`), version check between members;
+  - low-latency P2P voice chat, with the volume of each member.
+- **Resume** where a movie or episode was left, "Continue watching", watched marks.
+- **My list** (favorites) and **new episodes** of its series (home page row and notification).
+- **Free up space**: delete what was already watched, file by file, on request.
+- Right-click menus everywhere, and keyboard shortcuts (Ctrl+K quick search, Space and arrows for the player,
+  Ctrl+1…5 for the pages, ? for the list).
+- Settings: language in English, French, German or Spanish; open the player in full screen (on by default).
+- Disk space used by the library, and an `npm run reset` command for developers.
+- New dark-cinema design, animations and app icon.
+
+### Changed
+- The room feature is now called "Watch Together"; WatchParty remains the name of the app.
+- Comments and documentation are in English; the README has an installation guide (with Prowlarr) and a
+  section on the risks of sources.
+
+### Fixed
+- mpv now closes reliably on Windows, also when the `mpv.exe` found is a launcher (Scoop, Chocolatey).
+- Peer connection resets (uTP) no longer open an error dialog.
+- The episodes of a season pack all stay in the library after a Watch Together on one of them.
+- Poster rows: same size for every poster, hover glow no longer cut at the edges.
+
+### Security
+- Many hardening measures: sandboxed windows, strict content security policy, validated inputs on every IPC
+  call, encrypted API keys, checks of torrent file names before anything is written, checksums of the bundled
+  mpv binaries.
+
+## [0.2.0] and earlier
+
+Private development builds.
+
+[0.3.1]: https://github.com/Vitafeu/watchparty/releases/tag/v0.3.1
+[0.3.0]: https://github.com/Vitafeu/watchparty/releases/tag/v0.3.0
