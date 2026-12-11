@@ -132,9 +132,11 @@ Releases are built on each system (Windows for the installer, Linux for the AppI
    the project:
    - PowerShell: `$env:GH_TOKEN = "github_pat_..."`
    - bash: `export GH_TOKEN=github_pat_...`
-4. Build and upload: `npm run release:win` on Windows, `npm run release:linux` on Linux. Both add their files
-   (installer or AppImage, `latest.yml` or `latest-linux.yml`, block maps) to the same draft release `vX.Y.Z`.
-5. On GitHub, *Releases*: open the draft, write the notes, then *Publish release*. The tag `vX.Y.Z` is created
+4. On GitHub, create the draft first: *Releases > Draft a new release*, tag `vX.Y.Z` (new tag, target `main`),
+   title `X.Y.Z`, then *Save draft*. Without it, the parallel uploads of electron-builder can create two drafts.
+5. Build and upload: `npm run release:win` on Windows, `npm run release:linux` on Linux. Both add their files
+   (installer or AppImage, `latest.yml` or `latest-linux.yml`, block maps) to that draft.
+6. Check that the draft holds the 5 files, write the notes, then *Publish release*. The tag `vX.Y.Z` is created
    on `main` at that moment.
 
 `npm run dist:win` / `dist:linux` build the same files locally without uploading anything.
