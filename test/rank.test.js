@@ -17,12 +17,31 @@ const GB = 1024 ** 3
 const rel = (name, seeders, sizeGB) => ({ name, seeders, leechers: 5, size: sizeGB * GB, parsed: parseRelease(name) })
 const movie = { title: 'Dune : Deuxième partie', originalTitle: 'Dune: Part Two', year: 2024 }
 
-test('screen class', () => {
+test('screen class: a screen between two resolutions gets the one above', () => {
   assert.equal(screenClass({ width: 1920, height: 1080 }), 1080)
-  assert.equal(screenClass({ width: 2560, height: 1440 }), 1080)
+  assert.equal(screenClass({ width: 1920, height: 1200 }), 1080)
+  assert.equal(screenClass({ width: 2560, height: 1440 }), 2160)
+  assert.equal(screenClass({ width: 3440, height: 1440 }), 2160)
   assert.equal(screenClass({ width: 3840, height: 2160 }), 2160)
-  assert.equal(screenClass({ width: 1366, height: 768 }), 720)
+  assert.equal(screenClass({ width: 1366, height: 768 }), 1080)
+  assert.equal(screenClass({ width: 1280, height: 720 }), 720)
+})
+
+test('target resolution: the setting wins over the screen, both ways', () => {
   assert.equal(targetResolution({ width: 3840, height: 2160 }, '1080'), 1080)
+  assert.equal(targetResolution({ width: 1920, height: 1080 }, '2160'), 2160)
+  assert.equal(targetResolution({ width: 1920, height: 1080 }, 'auto'), 1080)
+  assert.equal(targetResolution({ width: 2560, height: 1440 }, 'auto'), 2160)
+})
+
+test('4K chosen on a 1080p screen: the 4K release comes first', () => {
+  const list = [
+    rel('Dune.Part.Two.2024.2160p.WEB-DL.HEVC', 120, 15),
+    rel('Dune.Part.Two.2024.1080p.WEB-DL.x264', 150, 5)
+  ]
+  const r = rankReleases(list, { movie, screen: { width: 1920, height: 1080 }, prefs: { maxResolution: '2160' } })
+  assert.equal(r.target, 2160)
+  assert.match(r.best.name, /2160p/)
 })
 
 test('relevance: original title and year', () => {

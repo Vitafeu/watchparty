@@ -6,6 +6,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- Resolution: a screen between two common resolutions (1440p, ultrawide, 1366×768...) now aims for the one
+  above (4K for 1440p), since 1440p releases are rare.
+- The resolution setting is now a **target** ("Target resolution"): choosing 4K aims for 4K releases even on a
+  1080p screen (it used to only cap the resolution, so 4K kept 1080p on such a screen).
 - Updates: the app looks for a new version a few seconds after launch and asks before downloading it
   ("Update" or "Later"), with the release notes; it then downloads it and restarts on it, unless a room or the
   player is open. "Later" keeps a reminder in the sidebar.

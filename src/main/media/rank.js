@@ -10,31 +10,33 @@ import { RESOLUTIONS, normalizeTitle } from './release.js'
 const GB = 1024 ** 3
 
 /**
- * Useful playback resolution for a screen.
+ * Playback resolution for a screen: the smallest common resolution that fills it. A screen
+ * between two of them (1440p, 1366×768...) gets the one above, since releases in between
+ * (1440p) are rare.
  *
  * @param {{ width?: number, height?: number }} [screen] Size in physical pixels.
- * @returns {number} One of {@link RESOLUTIONS}: the largest the screen can show.
+ * @returns {number} One of {@link RESOLUTIONS}.
  */
 export function screenClass ({ width = 1920, height = 1080 } = {}) {
   const w = Math.max(width, height)
   const h = Math.min(width, height)
-  if (w >= 3200 || h >= 1800) return 2160
-  if (w >= 1800 || h >= 1000) return 1080
-  if (w >= 1200 || h >= 700) return 720
+  // A few pixels of tolerance (taskbars, odd panel sizes)
+  if (w > 1980 || h > 1300) return 2160
+  if (w > 1320 || h > 760) return 1080
+  if (w > 880 || h > 500) return 720
   return 480
 }
 
 /**
- * Target resolution: the screen's, capped by the "max" setting.
+ * Target resolution: the one chosen in the settings, or the screen's in automatic mode.
  *
  * @param {{ width?: number, height?: number }} screen Size in physical pixels.
- * @param {'auto'|'2160'|'1080'|'720'} [maxResolution='auto'] User setting.
+ * @param {'auto'|'2160'|'1080'|'720'} [resolution='auto'] User setting.
  * @returns {number} Vertical resolution to aim for.
  */
-export function targetResolution (screen, maxResolution = 'auto') {
-  const s = screenClass(screen)
-  const max = parseInt(maxResolution, 10)
-  return Number.isFinite(max) ? Math.min(s, max) : s
+export function targetResolution (screen, resolution = 'auto') {
+  const r = parseInt(resolution, 10)
+  return RESOLUTIONS.includes(r) ? r : screenClass(screen)
 }
 
 /**
