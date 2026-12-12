@@ -19,7 +19,7 @@ import { t } from '../i18n.js'
  * between the quotes. Without it, Rich Presence is unavailable. See "Discord Rich Presence" in
  * the README.
  */
-export const DISCORD_CLIENT_ID = process.env.WATCHPARTY_DISCORD_CLIENT_ID || ''
+export const DISCORD_CLIENT_ID = process.env.WATCHPARTY_DISCORD_CLIENT_ID || '1581261079797956711'
 
 const PROJECT_URL = 'https://github.com/Vitafeu/watchparty'
 const ICON_URL = 'https://raw.githubusercontent.com/Vitafeu/watchparty/main/build/icon.png'
