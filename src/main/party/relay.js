@@ -17,6 +17,17 @@ import { Server as BlindRelayServer } from 'blind-relay'
 const MAX_SESSIONS = 32 // members of a room (16) on both sides, with some margin
 
 /**
+ * DHT nodes to start from. `WATCHPARTY_DHT_BOOTSTRAP` ("host:port,host:port") replaces the public
+ * HyperDHT network: only for tests on a private network (see scripts/relay-lab.sh).
+ *
+ * @returns {{ bootstrap: string[] }|{}} Options for `new DHT()`.
+ */
+export function dhtOptions () {
+  const list = (process.env.WATCHPARTY_DHT_BOOTSTRAP ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+  return list.length ? { bootstrap: list } : {}
+}
+
+/**
  * Key pair of the room's relay, derived from the room code.
  *
  * @param {string} code Canonical room code.
@@ -48,7 +59,7 @@ export class RelayNode {
    * @returns {Promise<void>}
    */
   async start (code) {
-    this.dht = new DHT(this.bootstrap ? { bootstrap: this.bootstrap } : {})
+    this.dht = new DHT(this.bootstrap ? { bootstrap: this.bootstrap } : dhtOptions())
     const dht = this.dht
     this.relay = new BlindRelayServer({
       createStream: (opts) => dht.createRawStream({ ...opts, framed: true })

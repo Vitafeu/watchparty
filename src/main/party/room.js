@@ -11,7 +11,7 @@ import crypto from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { StringDecoder } from 'node:string_decoder'
 import { newCode, isHostKey } from './code.js'
-import { RelayNode, relayKeyPair } from './relay.js'
+import { RelayNode, relayKeyPair, dhtOptions } from './relay.js'
 
 const REFRESH_MS = 10_000 // search again while alone
 
@@ -50,7 +50,7 @@ let sharedDHT = null
 
 /** @returns {DHT} The shared DHT node, created (again) if needed. */
 function getDHT () {
-  if (!sharedDHT || sharedDHT.destroyed) sharedDHT = new DHT()
+  if (!sharedDHT || sharedDHT.destroyed) sharedDHT = new DHT(dhtOptions())
   return sharedDHT
 }
 
