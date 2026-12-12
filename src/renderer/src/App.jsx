@@ -3,7 +3,7 @@
  * page, the player bar and the notifications.
  */
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useStore } from './lib/store.jsx'
 import { useRouter } from './lib/router.jsx'
 import Sidebar from './components/Sidebar.jsx'
@@ -42,14 +42,30 @@ function Toasts () {
 
 /** Application shell. */
 export default function App () {
-  const { settings, lang, invite, party, toast, t } = useStore()
+  const { api, settings, lang, invite, setInvite, party, toast, t } = useStore()
   const { route, navigate } = useRouter()
+  const handledInvite = useRef(null)
 
-  // An invitation link opens the Watch Together lobby with the code filled in
+  // An invitation link joins its room right away. If that fails, the lobby keeps the code
+  // filled in to try again.
   useEffect(() => {
-    if (!invite || !settings?.onboarded) return
-    if (party?.active) toast('error', t('party.inviteInRoom'))
-    else navigate('party')
+    if (!invite || invite.joining || invite.failed || !settings?.onboarded) return
+    if (handledInvite.current === invite.at) return // effects can run twice in development
+    handledInvite.current = invite.at
+    const bare = (c) => String(c ?? '').toLowerCase().replace(/[\s-]/g, '')
+    navigate('party')
+    if (party?.active) {
+      if (bare(party.code) !== bare(invite.code)) toast('error', t('party.inviteInRoom'))
+      setInvite(null)
+      return
+    }
+    setInvite({ ...invite, joining: true })
+    api.party.join({ code: invite.code })
+      .then(() => setInvite(null))
+      .catch((e) => {
+        toast('error', e.message)
+        setInvite({ ...invite, joining: false, failed: true })
+      })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invite?.at, settings?.onboarded])
 

@@ -21,7 +21,7 @@ function Lobby () {
   const { navigate } = useRouter()
   const [code, setCode] = useState(invite?.code ?? '')
   const [run, busy] = useAction()
-  // An invitation link fills the code; joining stays a click
+  // An invitation link joins on its own (see App.jsx); if that fails, its code stays here
   useEffect(() => {
     if (invite) setCode(invite.code)
   }, [invite])
@@ -48,10 +48,11 @@ function Lobby () {
           <p className="muted">
             {settings.party.nickname ? t('party.lobby.joinTextAs', { name: settings.party.nickname }) : t('party.lobby.joinText')}
           </p>
-          {invite && <div className="alert ok invite-alert">{t('party.invited')}</div>}
+          {invite?.joining && <div className="alert ok invite-alert row"><Spinner /> {t('party.inviteJoining')}</div>}
+          {invite?.failed && <div className="alert error invite-alert">{t('party.inviteFailed')}</div>}
           <form className="row" onSubmit={(e) => { e.preventDefault(); code.trim() && run(async () => { await api.party.join({ code }); setInvite(null) }) }}>
             <input className="input mono" placeholder={t('party.lobby.codePlaceholder')} value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false} autoComplete="off" />
-            <button className="btn btn-primary" disabled={!code.trim() || busy}>{t('party.lobby.join')}</button>
+            <button className="btn btn-primary" disabled={!code.trim() || busy || invite?.joining}>{t('party.lobby.join')}</button>
           </form>
         </div>
       </div>

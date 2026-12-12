@@ -267,7 +267,8 @@ opens it) and auto-close (it closes for everyone when the host closes it).
   `https://vitafeu.github.io/watchparty/join/#<code>`, a static page (`docs/join/index.html`) that opens
   `watchparty://join/<code>`, with the code to copy and a download link as fallbacks. The code is in the
   fragment (`#…`), which browsers never send: neither GitHub nor a chat app's link preview sees it.
-  `watchparty://join/<code>` opens WatchParty on the lobby with the code filled in (joining stays a click);
+  `watchparty://join/<code>` opens WatchParty and joins the room right away (if that fails, the lobby keeps
+  the code filled in; if you are already in another room, you are told to leave it first);
   it is registered with the system by the installer, and in development Electron registers it for the
   current session. A whole link pasted in the code field works too.
 - **Invitation page hosting**: GitHub Pages, from the `docs` folder of `main` (*Settings > Pages > Deploy

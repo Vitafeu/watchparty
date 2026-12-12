@@ -31,6 +31,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   opens a small page that launches WatchParty on the room, with the code and a download link as fallbacks. The
   room code stays in the part of the link that is never sent to a server. Pasting a whole link in the code
   field also works.
+- Watch Together: an invitation link now joins the room right away, without checking the code and clicking
+  Join. If you are already in another room, you are asked to leave it first.
 - Updates: the first check for a new version runs 2 seconds after launch.
 
 ### Fixed
