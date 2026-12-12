@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'">
+<meta name="referrer" content="no-referrer">
+<title>WatchParty invitation</title>
+<meta name="description" content="You're invited to watch something together. Click to open the room in WatchParty.">
+<meta property="og:title" content="🎬 WatchParty invitation">
+<meta property="og:description" content="You're invited to watch something together. Click to open the room in WatchParty.">
+<meta property="og:image" content="https://vitafeu.github.io/watchparty/icon.png">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#f4b860">
+<link rel="icon" href="../icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --velvet: #160c10; --velvet-deep: #0f080b; --seat: #211117; --curtain: #3a1d25;
+    --aisle: rgba(239, 230, 218, 0.08); --screen: #efe6da; --dust: #ab9a92; --ash: #75625d;
+    --beam: #f4b860; --beam-deep: #c98a2e; --exit: #5fbf8f; --alarm: #e8705c;
+    --marquee: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
+    --text: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    min-height: 100vh; display: grid; place-items: center; padding: 24px;
+    background: radial-gradient(ellipse 80% 55% at 50% -10%, rgba(244, 184, 96, 0.16), transparent 70%), var(--velvet);
+    color: var(--screen); font: 16px/1.5 var(--text);
+  }
+  .card {
+    width: min(440px, 100%); padding: 36px 32px 28px; text-align: center;
+    background: var(--seat); border: 1px solid var(--curtain); border-radius: 10px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  }
+  .logo { width: 72px; height: 72px; border-radius: 16px; display: block; margin: 0 auto 18px; }
+  h1 { font: 900 2.1rem/1 var(--marquee); text-transform: uppercase; letter-spacing: 0.02em; margin: 0 0 10px; }
+  p { margin: 0 0 22px; color: var(--dust); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+    padding: 13px 18px; border-radius: 6px; border: 1px solid transparent; cursor: pointer;
+    font: 600 1rem var(--text); text-decoration: none; transition: background 0.15s, border-color 0.15s;
+  }
+  .primary { background: var(--beam); color: #1a0f08; }
+  .primary:hover { background: #ffc877; }
+  .ghost { background: transparent; color: var(--screen); border-color: var(--curtain); }
+  .ghost:hover { border-color: var(--ash); }
+  .code {
+    display: flex; align-items: center; gap: 8px; margin: 22px 0 6px; padding: 8px 8px 8px 14px;
+    background: var(--velvet-deep); border: 1px solid var(--aisle); border-radius: 6px;
+  }
+  .code span { flex: 1; text-align: left; font: 0.95rem ui-monospace, 'SF Mono', Consolas, monospace; letter-spacing: 0.04em; overflow-wrap: anywhere; }
+  .code .btn { width: auto; padding: 6px 12px; font-size: 0.85rem; }
+  .small { font-size: 0.85rem; color: var(--ash); margin: 0 0 22px; }
+  .help { border-top: 1px solid var(--aisle); padding-top: 18px; margin-top: 4px; }
+  .help p { font-size: 0.9rem; margin-bottom: 12px; }
+  .error h1 { color: var(--alarm); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="card" id="ok" hidden>
+  <img class="logo" src="../icon.png" alt="">
+  <h1 data-t="title"></h1>
+  <p data-t="lead"></p>
+  <a class="btn primary" id="open" href="#" data-t="open"></a>
+  <div class="code"><span id="code"></span><button class="btn ghost" id="copy" type="button" data-t="copy"></button></div>
+  <p class="small" data-t="manual"></p>
+  <div class="help">
+    <p data-t="missing"></p>
+    <a class="btn ghost" href="https://github.com/Vitafeu/watchparty/releases/latest" rel="noreferrer" data-t="download"></a>
+  </div>
+</main>
+<main class="card error" id="bad" hidden>
+  <img class="logo" src="../icon.png" alt="">
+  <h1 data-t="badTitle"></h1>
+  <p data-t="badLead"></p>
+  <a class="btn ghost" href="https://github.com/Vitafeu/watchparty" rel="noreferrer" data-t="about"></a>
+</main>
+<script>
+  // The room code is only in the fragment (#…): it never reaches the server
+  const STRINGS = {
+    en: {
+      title: "You're invited", lead: 'A friend wants to watch something with you in WatchParty.',
+      open: 'Open in WatchParty', copy: 'Copy', copied: 'Copied',
+      manual: 'Nothing happens? Copy the code and paste it in Watch Together › Join.',
+      missing: "Don't have WatchParty yet? Install it, then come back to this link.",
+      download: 'Download WatchParty', badTitle: 'Incomplete link',
+      badLead: 'This invitation has no valid room code. Ask your friend to copy the link again.', about: 'About WatchParty'
+    },
+    fr: {
+      title: "T'es invité·e", lead: 'Un ami veut regarder quelque chose avec toi dans WatchParty.',
+      open: 'Ouvrir dans WatchParty', copy: 'Copier', copied: 'Copié',
+      manual: 'Rien ne se passe ? Copie le code et colle-le dans Watch Together › Rejoindre.',
+      missing: "Pas encore WatchParty ? Installe-le, puis reviens sur ce lien.",
+      download: 'Télécharger WatchParty', badTitle: 'Lien incomplet',
+      badLead: "Cette invitation n'a pas de code de room valide. Demande à ton ami de recopier le lien.", about: 'À propos de WatchParty'
+    },
+    de: {
+      title: 'Du bist eingeladen', lead: 'Ein Freund möchte mit dir in WatchParty etwas schauen.',
+      open: 'In WatchParty öffnen', copy: 'Kopieren', copied: 'Kopiert',
+      manual: 'Passiert nichts? Kopiere den Code und füge ihn unter Watch Together › Beitreten ein.',
+      missing: 'Noch kein WatchParty? Installiere es und öffne dann diesen Link erneut.',
+      download: 'WatchParty herunterladen', badTitle: 'Unvollständiger Link',
+      badLead: 'Diese Einladung enthält keinen gültigen Raumcode. Bitte deinen Freund, den Link erneut zu kopieren.', about: 'Über WatchParty'
+    },
+    es: {
+      title: 'Estás invitado', lead: 'Un amigo quiere ver algo contigo en WatchParty.',
+      open: 'Abrir en WatchParty', copy: 'Copiar', copied: 'Copiado',
+      manual: '¿No pasa nada? Copia el código y pégalo en Watch Together › Unirse.',
+      missing: '¿Aún no tienes WatchParty? Instálalo y vuelve a este enlace.',
+      download: 'Descargar WatchParty', badTitle: 'Enlace incompleto',
+      badLead: 'Esta invitación no tiene un código de sala válido. Pide a tu amigo que copie el enlace de nuevo.', about: 'Acerca de WatchParty'
+    }
+  }
+  const lang = (navigator.languages || [navigator.language || 'en']).map((l) => String(l).slice(0, 2).toLowerCase()).find((l) => STRINGS[l]) || 'en'
+  const T = STRINGS[lang]
+  document.documentElement.lang = lang
+  document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = T[el.dataset.t] })
+
+  // Same rules as src/main/party/code.js: 20 characters, without i, l, o, 0, 1
+  let raw = ''
+  try { raw = decodeURIComponent(location.hash.slice(1)) } catch {}
+  const code = raw.toLowerCase().replace(/[\s-]/g, '')
+  const valid = /^[abcdefghjkmnpqrstuvwxyz23456789]{20}$/.test(code)
+
+  if (!valid) {
+    document.getElementById('bad').hidden = false
+  } else {
+    const pretty = code.match(/.{1,4}/g).join('-')
+    const deepLink = 'watchparty://join/' + pretty
+    document.getElementById('ok').hidden = false
+    document.getElementById('code').textContent = pretty
+    document.getElementById('open').href = deepLink
+    document.title = T.title + ' · WatchParty'
+
+    const copy = document.getElementById('copy')
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(pretty)
+        copy.textContent = T.copied
+        setTimeout(() => { copy.textContent = T.copy }, 1500)
+      } catch {}
+    })
+
+    // Try to open the app right away; the button stays there if the browser asks for a click
+    setTimeout(() => { location.href = deepLink }, 300)
+  }
+</script>
+</body>
+</html>

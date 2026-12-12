@@ -29,6 +29,12 @@ test('room code: tolerant input, strict format', () => {
   const code = newCode(key())
   assert.equal(normalizeCode(formatCode(code).toUpperCase()), code)
   assert.equal(normalizeCode(' ' + formatCode(code) + ' '), code)
+  // Invitation links pasted whole
+  assert.equal(normalizeCode('https://vitafeu.github.io/watchparty/join/#' + formatCode(code)), code)
+  assert.equal(normalizeCode(' https://vitafeu.github.io/watchparty/join/#' + code + ' '), code)
+  assert.equal(normalizeCode('watchparty://join/' + formatCode(code)), code)
+  assert.equal(normalizeCode('watchparty://join/' + code + '/'), code)
+  assert.equal(normalizeCode('https://example.com/join/#nope'), null)
   assert.equal(normalizeCode('abc'), null)
   assert.equal(normalizeCode(code.slice(0, -1) + '0'), null) // 0 is not in the alphabet
   assert.equal(normalizeCode('a'.repeat(16)), null) // old format

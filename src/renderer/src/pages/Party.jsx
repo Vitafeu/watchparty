@@ -11,6 +11,7 @@ import { IconPlus, IconCopy, IconPlay, IconLink, IconLibrary, IconLock, IconFilm
 import { voice, SPEAKING } from '../lib/voice.js'
 import { openMenu } from '../components/ContextMenu.jsx'
 import { copyText } from '../lib/menus.jsx'
+import { inviteLink } from '../../../shared/invite.js'
 
 const NET_KIND = { online: 'ok', room: 'warn', offline: '' }
 
@@ -710,7 +711,7 @@ function Room ({ party }) {
             <b>{party.code}</b>
             <IconCopy width={14} height={14} />
           </button>
-          <button className="btn btn-ghost btn-sm" title={t('party.inviteHint')} onClick={() => copyText(`watchparty://join/${party.code}`).then(() => toast('ok', t('party.inviteCopied')))}>
+          <button className="btn btn-ghost btn-sm" title={t('party.inviteHint')} onClick={() => copyText(inviteLink(party.code)).then(() => toast('ok', t('party.inviteCopied')))}>
             <IconLink />{t('party.invite')}
           </button>
           <span className={'pill' + (party.status === 'ready' ? ' ok' : '')}>

@@ -29,7 +29,7 @@ function plainNotes (notes) {
     .slice(0, 3000)
 }
 
-const FIRST_CHECK = 4000 // ms after startup
+const FIRST_CHECK = 2000 // ms after startup
 const EVERY = 6 * 60 * 60 * 1000 // ms between two checks
 
 /**

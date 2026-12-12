@@ -550,7 +550,7 @@ export default {
   'cleanup.done': '{count} fichier(s) supprimé(s), {size} libérés',
   'party.invited': 'Invitation reçue : vérifie le code, puis rejoins.',
   'party.invite': 'Lien d’invitation',
-  'party.inviteHint': 'Copie un lien watchparty:// qui ouvre WatchParty sur cette room',
+  'party.inviteHint': 'Copie un lien à envoyer à tes amis (Discord, WhatsApp…) : il ouvre WatchParty sur cette room',
   'party.inviteCopied': 'Lien d’invitation copié',
   'party.hold': 'Attendez-moi',
   'party.holdHint': 'Met en pause pour tout le monde, même sans le contrôle (H dans le lecteur)',

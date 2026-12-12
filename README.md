@@ -100,7 +100,8 @@ You can also add a website or a Torznab feed directly in *Settings > Movie sourc
 
 ### 4. Watch together
 
-One person creates a room in *Watch Together* and sends the room code (or the invitation link) to the others.
+One person creates a room in *Watch Together* and sends the invitation link (or the room code) to the others:
+the link is clickable in Discord, WhatsApp and the like, and opens WatchParty on the room.
 Everyone needs WatchParty, ideally in the same version. The room connects directly between computers; on some
 networks (strict NAT, some company or school networks), a connection may fail.
 
@@ -262,9 +263,15 @@ opens it) and auto-close (it closes for everyone when the host closes it).
 - **Queue**: the host lines up what comes next (movies, episodes, seasons of the library). The first
   item downloads in the background on every member's computer (a normal solo download), so it is
   ready when the room gets to it.
-- **Invitation links**: `watchparty://join/<code>` opens WatchParty on the lobby with the code filled
-  in (joining stays a click). The link is registered with the system by the installer; in development,
-  Electron registers it for the current session.
+- **Invitation links**: chat apps only make `https://` links clickable, so the copied link is
+  `https://vitafeu.github.io/watchparty/join/#<code>`, a static page (`docs/join/index.html`) that opens
+  `watchparty://join/<code>`, with the code to copy and a download link as fallbacks. The code is in the
+  fragment (`#…`), which browsers never send: neither GitHub nor a chat app's link preview sees it.
+  `watchparty://join/<code>` opens WatchParty on the lobby with the code filled in (joining stays a click);
+  it is registered with the system by the installer, and in development Electron registers it for the
+  current session. A whole link pasted in the code field works too.
+- **Invitation page hosting**: GitHub Pages, from the `docs` folder of `main` (*Settings > Pages > Deploy
+  from a branch*, `main`, `/docs`). The address is `INVITE_PAGE` in `src/shared/invite.js`.
 
 - **Relay for strict networks**: two members behind strict NATs (some mobile, school or company networks)
   cannot reach each other by hole punching. The host elects a member with an easy network (itself if it can)

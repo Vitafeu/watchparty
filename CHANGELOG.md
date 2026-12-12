@@ -26,6 +26,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Linux AppImage: the Chromium sandbox is now on wherever the system allows it (user namespaces); the launcher
   only turns it off on systems without them. Settings > About shows whether it is on.
 
+### Changed
+- Watch Together: the copied invitation is now an https link, clickable in Discord, WhatsApp and the like. It
+  opens a small page that launches WatchParty on the room, with the code and a download link as fallbacks. The
+  room code stays in the part of the link that is never sent to a server. Pasting a whole link in the code
+  field also works.
+- Updates: the first check for a new version runs 2 seconds after launch.
+
 ### Fixed
 - Watch Together: two members who joined at the same moment could stay connected only to the host, never to
   each other. The host now tells everyone who is in the room, and members keep searching for the ones they miss.

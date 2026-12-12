@@ -49,13 +49,17 @@ export function newCode (publicKey) {
 }
 
 /**
- * Normalizes a typed code (uppercase, spaces and dashes are tolerated).
+ * Normalizes a typed code (uppercase, spaces and dashes are tolerated). An invitation link
+ * pasted whole (https://…/join/#<code> or watchparty://join/<code>) gives its code.
  *
- * @param {*} input Code typed by the user.
+ * @param {*} input Code or invitation link typed by the user.
  * @returns {string|null} Canonical code, or null if it is not a valid code.
  */
 export function normalizeCode (input) {
-  const s = String(input ?? '').toLowerCase().replace(/[\s-]/g, '')
+  let raw = String(input ?? '').trim()
+  const link = raw.match(/^(?:https?|watchparty):\/\/(?:\S*?#|(?:\S*\/)?join\/)([a-z0-9-]+)\/?$/i)
+  if (link) raw = link[1]
+  const s = raw.toLowerCase().replace(/[\s-]/g, '')
   return CODE_RE.test(s) ? s : null
 }
 
