@@ -93,6 +93,7 @@
   },
   "license": "ISC",
   "dependencies": {
+    "blind-relay": "^1.6.1",
     "cheerio": "^1.2.0",
     "electron-updater": "^6.8.11",
     "fast-xml-parser": "^5.12.1",

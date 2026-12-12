@@ -6,6 +6,7 @@
  */
 
 import { app, BrowserWindow, dialog, Notification } from 'electron'
+import { captureLogs, buildDiagnostics } from './services/diagnostics.js'
 import { Settings } from './services/settings.js'
 import { Library } from './services/library.js'
 import { Tmdb } from './services/tmdb.js'
@@ -42,6 +43,9 @@ process.on('uncaughtException', (err) => {
     dialog.showErrorBox('WatchParty', String(err?.stack ?? err))
   } catch {}
 })
+
+// The last lines of the log go in the diagnostic report (Settings > About)
+captureLogs()
 
 // Windows: notifications need the id of the app
 if (process.platform === 'win32') app.setAppUserModelId('ch.vitafeu.watchparty')
@@ -193,6 +197,7 @@ app.whenReady().then(async () => {
 
   registerIpc({
     settings, library, downloads, sources, tmdb, party, player, history, solo, updates, updater, getWin,
+    diagnostics: () => buildDiagnostics({ settings, library, downloads, party, updater }),
     // The interface takes the invitation once (it only prefills the code: joining stays a click)
     takeInvite: () => {
       const c = pendingInvite
@@ -206,6 +211,13 @@ app.whenReady().then(async () => {
   win.on('closed', () => { win = null })
 
   downloads.resumeInterrupted(library.interrupted ?? [])
+  // Genres for the library filters, for items recorded without them (then for new ones)
+  setTimeout(() => library.backfillGenres(tmdb).catch(() => {}), 15_000)
+  let genresTimer = null
+  library.on('change', () => {
+    clearTimeout(genresTimer)
+    genresTimer = setTimeout(() => library.backfillGenres(tmdb).catch(() => {}), 20_000)
+  })
 
   app.on('before-quit', () => {
     history.commit()

@@ -266,6 +266,24 @@ opens it) and auto-close (it closes for everyone when the host closes it).
   in (joining stays a click). The link is registered with the system by the installer; in development,
   Electron registers it for the current session.
 
+- **Relay for strict networks**: two members behind strict NATs (some mobile, school or company networks)
+  cannot reach each other by hole punching. The host elects a member with an easy network (itself if it can)
+  as the room's relay: such connections then go through it, still encrypted end to end (the relay sees
+  neither messages nor voice). The member list shows who relays. It needs UDP: a network that blocks UDP
+  entirely still blocks the room, and the movie itself is downloaded through the torrent network, not the relay.
+
+## Library
+
+The library can be searched (title, original title, release name, year) and filtered by type, genre and
+watched state (not watched, in progress, watched), and sorted by date added, last watched, title, year or
+size. Genres come from TMDB; items recorded without them are completed in the background.
+
+## Troubleshooting
+
+*Settings > About > Copy the diagnostic* copies a report to paste to whoever helps you: version, system,
+sandbox, state of the room and of the library, and the last 400 lines of the log. IP addresses, keys, tokens,
+magnet links and your home folder are replaced before it leaves the app; read it before sending it.
+
 ## Resume, history and new episodes
 
 Positions are recorded while the player plays, alone or in a room (`history.json` next to the

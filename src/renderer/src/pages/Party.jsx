@@ -292,6 +292,7 @@ function Members ({ party }) {
                 {m.host && <span className="tag" style={{ color: 'var(--warn)' }}>{t('party.host')}</span>}
                 {m.me && <span className="tag">{t('party.you')}</span>}
                 {!m.me && vs.volumes?.[m.id] === 0 && <span className="tag" title={t('voice.mutedForYou')}><IconVolumeOff width={12} height={12} /></span>}
+                {m.relay && <span className="tag" title={t('party.relayHint')}>{t('party.relayTag')}</span>}
                 {!m.me && m.version !== undefined && m.version !== myVersion && (
                   <span className="tag warn-tag" title={t('party.versionTag', { mine: myVersion ?? '?' })}>v{m.version ?? '?'}</span>
                 )}

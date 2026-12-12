@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Watch Together: a relay for the connections between members behind strict NATs, run by a member with an
+  easy network elected by the host; the traffic stays encrypted end to end. The member list shows the relay.
+- Library: search (title, original title, release, year), filters by type, genre and watched state, and sort by
+  date added, last watched, title, year or size. Genres come from TMDB, filled in the background for older items.
+- Settings > About: "Copy the diagnostic" (version, system, state, last log lines), without IP addresses, keys,
+  tokens, magnet links or home folder.
 - Discord Rich Presence (off by default): what you watch, alone or in Watch Together, on your Discord profile,
   with or without the title. Needs the id of a Discord application (see the README).
 

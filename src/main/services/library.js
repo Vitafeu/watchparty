@@ -48,7 +48,9 @@ export function cleanMeta (m = {}) {
     overview: s(m.overview, 2000),
     posterPath: img(m.posterPath),
     backdropPath: img(m.backdropPath),
-    rating: typeof m.rating === 'number' && m.rating >= 0 && m.rating <= 10 ? m.rating : null
+    rating: typeof m.rating === 'number' && m.rating >= 0 && m.rating <= 10 ? m.rating : null,
+    // Genres from TMDB (names in the app's language), for the library filters; null = not known yet
+    genres: Array.isArray(m.genres) ? m.genres.filter((g) => typeof g === 'string' && g.trim()).map((g) => g.trim().slice(0, 40)).slice(0, 8) : null
   }
 }
 
@@ -249,7 +251,8 @@ export class Library extends EventEmitter {
       dir: this.settings.get().downloadDir,
       ...prev,
       ...patch,
-      meta: patch.meta ? cleanMeta(patch.meta) : prev?.meta ?? cleanMeta({}),
+      // (genres already known are kept when the new description does not have them)
+      meta: patch.meta ? cleanMeta({ ...patch.meta, genres: patch.meta.genres ?? prev?.meta?.genres }) : prev?.meta ?? cleanMeta({}),
       want: 'want' in patch ? cleanWant(patch.want) : prev?.want ?? null,
       episodes: 'episodes' in patch ? cleanEpisodes(patch.episodes) : prev?.episodes ?? []
     }
@@ -455,6 +458,36 @@ export class Library extends EventEmitter {
     }
     const keep = item.episodes.filter((e) => !gone.includes(e))
     await this.upsert(infoHash, { episodes: keep })
+    return n
+  }
+
+  /**
+   * Fills in the genres of the movies and series recorded without them (older versions, or
+   * received from a room), one TMDB request at a time.
+   *
+   * @param {{ enabled: boolean, movie: Function, show: Function }} tmdb TMDB client.
+   * @returns {Promise<number>} Number of items completed.
+   */
+  async backfillGenres (tmdb) {
+    if (this.backfilling || !tmdb.enabled) return 0
+    this.backfilling = true
+    let n = 0
+    try {
+      for (const it of [...this.items.values()]) {
+        if (!it.meta?.tmdbId || Array.isArray(it.meta.genres)) continue
+        try {
+          const d = it.meta.mediaType === 'tv' ? await tmdb.show(it.meta.tmdbId) : await tmdb.movie(it.meta.tmdbId)
+          if (!this.items.has(it.infoHash)) continue
+          await this.upsert(it.infoHash, { meta: { ...it.meta, genres: d.genres ?? [] } })
+          n++
+        } catch {
+          // offline or unknown id: tried again at the next start
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+    } finally {
+      this.backfilling = false
+    }
     return n
   }
 

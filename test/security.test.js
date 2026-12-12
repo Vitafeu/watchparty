@@ -131,3 +131,9 @@ test('a destroyed torrent can still be asked to log (WebTorrent timer after clos
   t.destroyed = true
   assert.doesNotThrow(() => t._debug('wire timeout (%s)', '1.2.3.4:5'))
 })
+
+test('diagnostic report: IP addresses, keys, tokens and magnets are hidden', async () => {
+  const { redact } = await import('../src/main/services/redact.js')
+  const out = redact('peer 192.168.1.20 ip: 2a02:1210:5e0c:bb00:1c2d:3e4f:5a6b:7c8d | http://x/api?apikey=abc123&t=1 | github_pat_XYZ | magnet:?xt=urn:btih:abc')
+  assert.ok(!/192\.168|2a02|abc123|github_pat_XYZ|urn:btih/.test(out), out)
+})

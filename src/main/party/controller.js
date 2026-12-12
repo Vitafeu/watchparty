@@ -282,7 +282,8 @@ export class PartyController extends EventEmitter {
         full: !!s?.full,
         watching: me ? this.myWatching : !!this.peerWatching.get(p.id),
         voice: me ? { ...this.myVoice } : this.peerVoice.get(p.id) ?? { on: false, muted: false },
-        version: me ? this.version : p.version ?? null
+        version: me ? this.version : p.version ?? null,
+        relay: !!p.relay
       }
     })
   }
@@ -467,6 +468,11 @@ export class PartyController extends EventEmitter {
     this.sync = new SyncManager(room, this.player)
     this.#applyLock()
 
+    // A member relays the connections that cannot be made directly
+    room.on('relay', (id) => {
+      const who = this.lastPeers.find((p) => p.id === id)
+      if (who) this.#say('•', t('party.relayBy', { name: id === room.myId ? this.room?.name ?? '' : who.name }))
+    })
     room.on('peers', (list) => {
       // A member with another version of the app: some features may not work between you
       for (const p of list) {

@@ -58,7 +58,8 @@ function movieArg (m = {}) {
     posterPath: typeof m.posterPath === 'string' ? m.posterPath.slice(0, 100) : null,
     backdropPath: typeof m.backdropPath === 'string' ? m.backdropPath.slice(0, 100) : null,
     rating: typeof m.rating === 'number' ? m.rating : null,
-    mediaType: m.mediaType === 'tv' ? 'tv' : 'movie'
+    mediaType: m.mediaType === 'tv' ? 'tv' : 'movie',
+    genres: Array.isArray(m.genres) ? m.genres.filter((g) => typeof g === 'string').slice(0, 8).map((g) => g.slice(0, 40)) : null
   }
 }
 
@@ -71,7 +72,7 @@ function movieArg (m = {}) {
  * @param {object} ctx Services: `settings`, `library`, `downloads`, `sources`, `tmdb`, `party`, `player`, `history`, `solo`, `updates`, `updater`, `takeInvite()` and `getWin()`.
  */
 export function registerIpc (ctx) {
-  const { settings, library, downloads, sources, tmdb, party, player, history, solo, updates, updater, takeInvite, getWin } = ctx
+  const { settings, library, downloads, sources, tmdb, party, player, history, solo, updates, updater, takeInvite, diagnostics, getWin } = ctx
 
   // Only the app page, in the main window, may call the main process
   const devUrl = process.env.ELECTRON_RENDERER_URL
@@ -122,6 +123,7 @@ export function registerIpc (ctx) {
       tmdb: tmdb.enabled
     }
   })
+  handle('app:diagnostics', () => diagnostics())
   handle('app:openExternal', (url) => {
     const u = new URL(str(url, 2000))
     // Known https sites, or the local Prowlarr interface

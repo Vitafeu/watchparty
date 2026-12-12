@@ -8,7 +8,7 @@ import { RES_LABEL } from '../lib/format.js'
 import SourceEditor from '../components/SourceEditor.jsx'
 import { TmdbKeyField, LanguageSelect, AudioLangSelect } from './Onboarding.jsx'
 import { Field, Toggle } from '../components/ui.jsx'
-import { IconFolder } from '../components/Icons.jsx'
+import { IconFolder, IconCopy } from '../components/Icons.jsx'
 
 // Languages offered for the TMDB pages
 const TMDB_LANGS = [
@@ -20,6 +20,36 @@ const TMDB_LANGS = [
   ['es-ES', 'Español'],
   ['it-IT', 'Italiano']
 ]
+
+/** Copies the diagnostic report, to send it to whoever helps when something goes wrong. */
+function DiagnosticsRow () {
+  const { api, toast, t } = useStore()
+  const [text, setText] = useState(null)
+  const copy = async () => {
+    try {
+      const report = await api.app.diagnostics()
+      await navigator.clipboard.writeText(report)
+      setText(report)
+      toast('ok', t('diag.copied'))
+    } catch (e) {
+      toast('error', e.message)
+    }
+  }
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className="row wrap">
+        <button className="btn btn-sm" onClick={copy}><IconCopy />{t('diag.copy')}</button>
+        <span className="small faint">{t('diag.hint')}</span>
+      </div>
+      {text && (
+        <details style={{ marginTop: 8 }}>
+          <summary className="small muted" style={{ cursor: 'pointer' }}>{t('diag.show')}</summary>
+          <pre className="update-notes" style={{ maxHeight: '40vh', marginTop: 8, fontFamily: 'ui-monospace, monospace', fontSize: 11.5 }}>{text}</pre>
+        </details>
+      )}
+    </div>
+  )
+}
 
 /** Version of the app and its updates (installed app only). */
 function UpdateRow () {
@@ -181,6 +211,7 @@ export default function Settings () {
           <div className="card-title">{t('settings.about')}</div>
           <p className="muted">{t('settings.aboutText', { version: info?.version ?? '' })}</p>
           <UpdateRow />
+          <DiagnosticsRow />
           {info && (
             <p className={'small' + (info.sandbox ? ' faint' : '')} style={{ marginTop: 10, color: info.sandbox ? undefined : 'var(--alarm)' }}>
               {info.sandbox ? t('settings.sandboxOn') : t('settings.sandboxOff')}

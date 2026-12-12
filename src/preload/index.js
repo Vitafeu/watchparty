@@ -27,7 +27,9 @@ contextBridge.exposeInMainWorld('api', {
   /** App version, screen, external links (known sites only). */
   app: {
     info: () => call('app:info'),
-    openExternal: (url) => call('app:openExternal', url)
+    openExternal: (url) => call('app:openExternal', url),
+    /** Diagnostic report (version, system, last log lines), cleaned of private data. */
+    diagnostics: () => call('app:diagnostics')
   },
   /** Settings (never with secrets) and choice of the movies folder. */
   settings: {

@@ -11,6 +11,7 @@ import crypto from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { StringDecoder } from 'node:string_decoder'
 import { newCode, isHostKey } from './code.js'
+import { RelayNode, relayKeyPair } from './relay.js'
 
 const REFRESH_MS = 10_000 // search again while alone
 
@@ -37,6 +38,12 @@ const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\
  * @returns {string} Text without control or direction characters, trimmed and truncated.
  */
 export const cleanText = (v, max) => String(v ?? '').replace(CONTROL_RE, ' ').trim().slice(0, max)
+
+/**
+ * @param {*} n Network description from a member.
+ * @returns {{ randomized: boolean, firewalled: boolean }|null} Clean description, or null if unknown.
+ */
+const cleanNet = (n) => (n && typeof n.randomized === 'boolean' ? { randomized: n.randomized, firewalled: !!n.firewalled } : null)
 
 // DHT shared between rooms: created once and reused
 let sharedDHT = null
@@ -67,6 +74,7 @@ export function warmUp () {
  * @fires Room#msg `(peer, message)` for every other message.
  * @fires Room#leave With the id of a member who left.
  * @fires Room#voice `(peer, datagram)` for every voice packet received.
+ * @fires Room#relay With the id of the member who relays the difficult connections (or null).
  */
 export class Room extends EventEmitter {
   /**
@@ -81,6 +89,9 @@ export class Room extends EventEmitter {
     this.t0 = Date.now()
     this.refreshTimer = null
     this.discovery = null
+    this.net = null // our network: { randomized, firewalled }, once the DHT is ready
+    this.relayId = null // member who runs the room's relay
+    this.relayNode = null // our relay server, when we are that member
   }
 
   /**
@@ -117,12 +128,23 @@ export class Room extends EventEmitter {
     this.host = host
 
     const dht = getDHT()
-    this.swarm = new Hyperswarm({ dht, ...(keyPair ? { keyPair } : {}) })
+    // When hole punching fails (both sides behind strict NATs), the connection goes through
+    // the room's relay instead (see relay.js)
+    const relayKey = relayKeyPair(code).publicKey
+    this.swarm = new Hyperswarm({
+      dht,
+      ...(keyPair ? { keyPair } : {}),
+      relayThrough: (force) => (force && this.relayId ? relayKey : null)
+    })
     this.myId = this.swarm.keyPair.publicKey.toString('hex')
     this.#log('join requested')
 
     dht.fullyBootstrapped().then(() => {
-      this.#log(`DHT ready | firewalled: ${dht.firewalled} | host: ${dht.host} | port: ${dht.port}`)
+      this.#log(`DHT ready | firewalled: ${dht.firewalled} | randomized NAT: ${dht.randomized} | host: ${dht.host} | port: ${dht.port}`)
+      if (!this.swarm || this.swarm.destroyed) return
+      this.net = { randomized: !!dht.randomized, firewalled: !!dht.firewalled }
+      this.broadcast({ t: 'net', ...this.net })
+      this.#electRelay()
     })
 
     let wasConnecting = 0
@@ -230,9 +252,11 @@ export class Room extends EventEmitter {
       this.peers.delete(id)
       this.emit('leave', id)
       this.#emitPeers()
+      if (id === this.relayId) this.#electRelay()
     })
 
-    this.#send(peer, { t: 'hello', name: this.name, host: this.host, v: this.version })
+    this.#send(peer, { t: 'hello', name: this.name, host: this.host, v: this.version, net: this.net })
+    if (this.host && this.relayId) this.#send(peer, { t: 'relay', id: this.relayId })
     this.#emitPeers()
   }
 
@@ -249,7 +273,18 @@ export class Room extends EventEmitter {
       peer.name = cleanText(msg.name, 32) || peer.id.slice(0, 6)
       peer.version = typeof msg.v === 'string' && /^\d+\.\d+\.\d+[\w.+-]{0,20}$/.test(msg.v) ? msg.v : null
       // msg.host is ignored: only the public key counts
+      peer.net = cleanNet(msg.net)
       this.#emitPeers()
+      this.#electRelay()
+      return
+    } else if (msg.t === 'net') {
+      peer.net = cleanNet(msg)
+      this.#electRelay()
+      return
+    } else if (msg.t === 'relay') {
+      // Only the host elects the relay
+      if (peer.host && (msg.id === null || (typeof msg.id === 'string' && /^[0-9a-f]{64}$/.test(msg.id)))) this.#setRelay(msg.id)
+      return
     } else if (msg.t === 'chat') {
       const text = cleanText(msg.text, 500)
       if (text) this.emit('chat', { from: peer.name, text })
@@ -313,6 +348,51 @@ export class Room extends EventEmitter {
     this.emit('chat', { from: this.name, text })
   }
 
+  /**
+   * Host: picks the member who relays the connections that cannot be made directly: the host
+   * itself if its NAT allows it, else a member with an easy network (no randomized NAT,
+   * preferably not firewalled).
+   */
+  #electRelay () {
+    if (!this.host || !this.swarm) return
+    const easy = (n) => n && !n.randomized
+    let id = null
+    if (easy(this.net)) id = this.myId
+    else {
+      const peers = [...this.peers.values()].filter((p) => easy(p.net))
+      peers.sort((a, b) => Number(a.net.firewalled) - Number(b.net.firewalled))
+      id = peers[0]?.id ?? null
+    }
+    if (id === this.relayId) return
+    this.broadcast({ t: 'relay', id })
+    this.#setRelay(id)
+  }
+
+  /**
+   * Starts or stops our relay server according to the elected member.
+   *
+   * @param {string|null} id Member who relays.
+   */
+  #setRelay (id) {
+    if (id === this.relayId) return
+    this.relayId = id
+    if (id === this.myId && !this.relayNode) {
+      this.relayNode = new RelayNode()
+      this.relayNode.start(this.code)
+        .then(() => this.#log('relay running for this room'))
+        .catch((e) => {
+          this.#log(`relay failed: ${e.message}`)
+          this.relayNode?.stop()
+          this.relayNode = null
+        })
+    } else if (id !== this.myId && this.relayNode) {
+      this.relayNode.stop()
+      this.relayNode = null
+    }
+    this.emit('relay', id)
+    this.#emitPeers()
+  }
+
   /** Recomputes the status and emits `status` if it changed. */
   #updateStatus () {
     const status = this.peers.size > 0 ? 'ready' : this.announced ? 'searching' : 'connecting'
@@ -325,8 +405,8 @@ export class Room extends EventEmitter {
   #emitPeers () {
     this.#updateStatus()
     const list = [
-      { id: this.myId, name: this.name + ' (me)', host: this.host, version: this.version },
-      ...[...this.peers.values()].map(({ id, name, host, version }) => ({ id, name, host, version }))
+      { id: this.myId, name: this.name + ' (me)', host: this.host, version: this.version, relay: this.relayId === this.myId },
+      ...[...this.peers.values()].map(({ id, name, host, version }) => ({ id, name, host, version, relay: this.relayId === id }))
     ]
     this.emit('peers', list)
   }
@@ -335,6 +415,8 @@ export class Room extends EventEmitter {
   async leave () {
     clearInterval(this.refreshTimer)
     this.refreshTimer = null
+    await this.relayNode?.stop()
+    this.relayNode = null
     await this.swarm?.destroy()
     this.peers.clear()
   }

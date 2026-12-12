@@ -174,6 +174,35 @@ function DeleteModal ({ item, title, onClose, onDone }) {
   )
 }
 
+// Search, filters and sort of the library, kept while moving between pages
+const view = { query: '', kind: 'all', genre: '', seen: 'all', sort: 'added' }
+
+/**
+ * @param {object} entry Library entry (movie, or series with its downloads).
+ * @param {Map<string, object>} hmap Watch history.
+ * @returns {'watched'|'progress'|'unwatched'} Whether it was watched.
+ */
+function seenState (entry, hmap) {
+  if (entry.kind === 'movie') {
+    const ws = watchState(hmap, entry.item.infoHash)
+    return ws.watched ? 'watched' : ws.ratio > 0 ? 'progress' : 'unwatched'
+  }
+  let total = 0
+  let watched = 0
+  let started = false
+  for (const it of entry.items) {
+    for (const e of it.episodes) {
+      if (!e.episode) continue
+      total++
+      const ws = watchState(hmap, it.infoHash, e)
+      if (ws.watched) watched++
+      else if (ws.ratio > 0) started = true
+    }
+  }
+  if (total && watched === total) return 'watched'
+  return watched || started ? 'progress' : 'unwatched'
+}
+
 /**
  * Checks on disk every download of a series, to list the episodes that are already
  * complete (the rest of a season pack after Watch Together on one episode, say).
@@ -366,9 +395,18 @@ export default function Library ({ open }) {
   const { api, library, downloads, history, toast, t } = useStore()
   const { navigate } = useRouter()
   const mediaMenu = useMediaMenu()
+  // (the search field and its filters, see `view`)
   const hmap = historyMap(history)
   const [cleaning, setCleaning] = useState(false)
   const [filter, setFilter] = useState('all')
+  const [query, setQuery] = useState(view.query)
+  const [kind, setKind] = useState(view.kind)
+  const [genre, setGenre] = useState(view.genre)
+  const [seen, setSeen] = useState(view.seen)
+  const [sort, setSort] = useState(view.sort)
+  useEffect(() => {
+    Object.assign(view, { query, kind, genre, seen, sort })
+  }, [query, kind, genre, seen, sort])
   const [openId, setOpenId] = useState(open ?? null)
   const [disk, setDisk] = useState(null)
   const [removing, setRemoving] = useState(null)
@@ -451,6 +489,35 @@ export default function Library ({ open }) {
     }
     group.items.push(it)
   }
+  // Facts used by the filters and the sort
+  for (const e of entries) {
+    const its = e.kind === 'movie' ? [e.item] : e.items
+    e.title = e.kind === 'movie' ? e.item.meta.title : e.meta.title
+    e.year = (e.kind === 'movie' ? e.item.meta : e.meta).year ?? 0
+    e.addedAt = Math.max(...its.map((it) => it.completedAt ?? it.addedAt ?? 0))
+    e.size = its.reduce((n, it) => n + (it.diskSize || 0), 0)
+    e.genres = [...new Set(its.flatMap((it) => it.meta.genres ?? []))]
+    e.seen = seenState(e, hmap)
+    e.lastPlayed = Math.max(0, ...history.filter((h) => its.some((it) => it.infoHash === h.ih)).map((h) => h.at))
+    e.text = [e.title, ...its.map((it) => it.meta.originalTitle), ...its.map((it) => it.release?.name ?? '')].join(' ').toLowerCase()
+  }
+  const allGenres = [...new Set(entries.flatMap((e) => e.genres))].sort((a, b) => a.localeCompare(b))
+  const q = query.trim().toLowerCase()
+  const shown = entries
+    .filter((e) => kind === 'all' || (kind === 'movies') === (e.kind === 'movie'))
+    .filter((e) => !genre || e.genres.includes(genre))
+    .filter((e) => seen === 'all' || e.seen === seen)
+    .filter((e) => !q || q.split(/\s+/).every((w) => e.text.includes(w)) || String(e.year) === q)
+    .sort({
+      added: (a, b) => b.addedAt - a.addedAt,
+      title: (a, b) => a.title.localeCompare(b.title),
+      year: (a, b) => b.year - a.year || a.title.localeCompare(b.title),
+      size: (a, b) => b.size - a.size,
+      played: (a, b) => b.lastPlayed - a.lastPlayed || b.addedAt - a.addedAt
+    }[sort] ?? (() => 0))
+  const filtered = query || kind !== 'all' || genre || seen !== 'all'
+  const resetView = () => { setQuery(''); setKind('all'); setGenre(''); setSeen('all') }
+
   const current = items.find((it) => it.infoHash === openId && it.meta.mediaType !== 'tv')
   // (an episode opened from elsewhere opens its series)
   const openTv = items.find((it) => it.infoHash === openId && it.meta.mediaType === 'tv')
@@ -479,10 +546,48 @@ export default function Library ({ open }) {
 
       {library.length > 0 && <StorageCard disk={disk} watchedSize={watchedSize} onCleanup={() => setCleaning(true)} />}
 
+      {library.length > 0 && (
+        <div className="lib-tools">
+          <div className="lib-search">
+            <IconSearch />
+            <input className="input" placeholder={t('library.searchPlaceholder')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('library.searchPlaceholder')} />
+          </div>
+          <select className="input" value={kind} onChange={(e) => setKind(e.target.value)} aria-label={t('library.kind')}>
+            <option value="all">{t('library.kindAll')}</option>
+            <option value="movies">{t('picker.movies')}</option>
+            <option value="shows">{t('picker.shows')}</option>
+          </select>
+          <select className="input" value={genre} onChange={(e) => setGenre(e.target.value)} aria-label={t('library.genre')} disabled={!allGenres.length}>
+            <option value="">{t('library.genreAll')}</option>
+            {allGenres.map((g) => <option key={g} value={g}>{g}</option>)}
+          </select>
+          <select className="input" value={seen} onChange={(e) => setSeen(e.target.value)} aria-label={t('library.seen')}>
+            <option value="all">{t('library.seenAll')}</option>
+            <option value="unwatched">{t('library.seenUnwatched')}</option>
+            <option value="progress">{t('library.seenProgress')}</option>
+            <option value="watched">{t('library.seenWatched')}</option>
+          </select>
+          <select className="input" value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('library.sort')}>
+            <option value="added">{t('library.sortAdded')}</option>
+            <option value="played">{t('library.sortPlayed')}</option>
+            <option value="title">{t('library.sortTitle')}</option>
+            <option value="year">{t('library.sortYear')}</option>
+            <option value="size">{t('library.sortSize')}</option>
+          </select>
+          {filtered && <span className="small muted">{t('library.shownCount', { count: shown.length })}</span>}
+        </div>
+      )}
+
+      {items.length > 0 && !shown.length && (
+        <Empty icon={IconSearch}>
+          <p>{t('library.noMatch')}</p>
+          <button className="btn btn-sm" onClick={resetView}>{t('library.clearFilters')}</button>
+        </Empty>
+      )}
       {items.length
         ? (
-          <div className="poster-grid" style={{ marginTop: 24 }}>
-            {entries.map((entry) => {
+          <div className="poster-grid" style={{ marginTop: 20 }}>
+            {shown.map((entry) => {
               if (entry.kind === 'show') {
                 const count = entry.items.reduce((n, it) => n + Math.max(1, it.episodes.length), 0)
                 const pending = entry.items.filter((it) => it.status !== 'done' && it.status !== 'error')
