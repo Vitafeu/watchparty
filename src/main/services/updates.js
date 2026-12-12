@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const FIRST_CHECK = 20_000 // ms after startup
+const FIRST_CHECK = 10_000 // ms after startup
 const EVERY = 6 * 60 * 60 * 1000 // ms between two checks
 const MAX_ITEMS = 50
 
