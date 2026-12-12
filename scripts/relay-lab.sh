@@ -15,19 +15,40 @@
 # Everything is removed at the end (namespaces wp-*).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-NODE="$(command -v node)"
+
+say () { printf '\033[1m==> %s\033[0m\n' "$*"; }
+die () { printf '\033[31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "needs root: sudo $0 $*"
+
+# node: sudo resets PATH, so a node installed with nvm, fnm, volta or in ~/.local is not found.
+# Look in the invoking user's shell too, or take NODE=/path/to/node from the command line.
+NODE="${NODE:-$(command -v node || true)}"
+if [ -z "$NODE" ] && [ -n "${SUDO_USER:-}" ]; then
+  NODE="$(sudo -u "$SUDO_USER" -i bash -c 'command -v node' 2>/dev/null || true)"
+fi
+[ -n "$NODE" ] && [ -x "$NODE" ] || die "node not found (sudo hides your PATH). Run: sudo NODE=\"\$(command -v node)\" $0"
+command -v ip >/dev/null || die "ip not found: sudo dnf install iproute"
+command -v iptables >/dev/null || die "iptables not found: sudo dnf install iptables-nft"
+[ -d node_modules/hyperdht ] && [ -d node_modules/blind-relay ] || die "dependencies missing: run npm install first (as your user)"
+say "node: $NODE ($("$NODE" --version))"
+
 DIR="$(mktemp -d)"
 NS="wp-inet wp-boot wp-host wp-natA wp-a wp-natB wp-b"
 
 cleanup () {
   for p in $(jobs -p); do kill "$p" 2>/dev/null || true; done
   for n in $NS; do ip netns del "$n" 2>/dev/null || true; done
+  if [ -d "${DIR:-}" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
+    rm -rf /tmp/relay-lab-last && cp -r "$DIR" /tmp/relay-lab-last && chmod -R a+rX /tmp/relay-lab-last
+  fi
   rm -rf "$DIR"
 }
 trap cleanup EXIT
 cleanup 2>/dev/null || true
 DIR="$(mktemp -d)"
 
+say "building the fake network (namespaces wp-*)"
 for n in $NS; do ip netns add "$n"; ip -n "$n" link set lo up; done
 
 # The "internet": a bridge in wp-inet
@@ -59,14 +80,18 @@ lan () {
 }
 lan wp-natA wp-a 192.168.10
 lan wp-natB wp-b 192.168.20
+command -v ping >/dev/null && ! ip netns exec wp-a ping -c1 -W2 10.99.0.1 >/dev/null && die "network check failed: wp-a cannot reach 10.99.0.1 through its NAT"
 
 export WATCHPARTY_DHT_BOOTSTRAP=10.99.0.1:49737
 CONTROL=0
 if [ "${1:-}" = "--control" ]; then CONTROL=1; fi
 CODE="$DIR/code"
+if [ "${1:-}" = "--control" ]; then say "control run: guests do NOT use the relay"; fi
+say "starting the private DHT, the host, then guests A and B (up to 90 s, logs kept in /tmp/relay-lab-last)"
 ip netns exec wp-boot "$NODE" scripts/relay-lab-node.mjs boot 10.99.0.1 > "$DIR/boot.log" 2>&1 &
 sleep 3
 ip netns exec wp-host "$NODE" scripts/relay-lab-node.mjs host Host "$CODE" > "$DIR/host.log" 2>&1 &
+PH=$!
 sleep 4
 NORELAY=""; if [ $CONTROL -eq 1 ]; then NORELAY=1; fi
 ip netns exec wp-a env LAB_NO_RELAY=$NORELAY "$NODE" scripts/relay-lab-node.mjs guest A "$CODE" > "$DIR/a.log" 2>&1 &
@@ -74,10 +99,16 @@ PA=$!
 ip netns exec wp-b env LAB_NO_RELAY=$NORELAY "$NODE" scripts/relay-lab-node.mjs guest B "$CODE" > "$DIR/b.log" 2>&1 &
 PB=$!
 
+# Live progress: print the members' result lines as they come
+tail -q -n +1 -F "$DIR/host.log" "$DIR/a.log" "$DIR/b.log" 2>/dev/null | grep --line-buffered -E '^\[(Host|A|B)\]' &
+
 ok=0
 wait $PA || ok=1
 wait $PB || ok=1
-sleep 2
+kill $PH 2>/dev/null || true
+wait $PH 2>/dev/null || true
+sleep 1
+say "details"
 for f in boot host a b; do echo "----- $f"; grep -E '^\[(boot|Host|A|B)\]|relay|DHT ready|HOLEPUNCH|connection' "$DIR/$f.log" | tail -n 12 || true; done
 echo
 # Through the relay, A sees B at the host's address (10.99.0.2), not at B's NAT (10.99.0.11)

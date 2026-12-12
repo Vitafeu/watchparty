@@ -7,6 +7,7 @@
  */
 
 import fs from 'node:fs'
+import path from 'node:path'
 import DHT from 'hyperdht'
 import { Room } from '../src/main/party/room.js'
 
@@ -46,19 +47,32 @@ if (role === 'boot') {
   room.on('chat', (m) => { if (m.from !== name) heard.add(m.from) })
   room.on('relay', (id) => console.log(`[${name}] relay elected: ${id === room.myId ? 'me' : id ? id.slice(0, 8) : 'none'}`))
   const t0 = Date.now()
-  const timer = setInterval(() => room.chat(`hello from ${name}`), 2000)
-  for (;;) {
-    await wait(1000)
+  // Everyone keeps chatting until the end: a member that leaves early would cut the others'
+  // connections (the host is the relay). The host runs until the lab stops it; each guest
+  // writes <name>.done and exits once every guest is done.
+  setInterval(() => room.chat(`hello from ${name}`), 2000)
+  const dir = path.dirname(codeFile)
+  const report = (final) => {
     const peers = [...room.peers.values()].map((p) => `${p.name}@${p.ip}`)
-    if (heard.size >= 2 || Date.now() - t0 > 90_000) {
-      const stats = room.relayNode?.relay?.stats
-      console.log(`[${name}] ${heard.size >= 2 ? 'OK' : 'TIMEOUT'} after ${((Date.now() - t0) / 1000).toFixed(1)} s | peers: ${peers.join(', ')} | heard: ${[...heard].join(', ')} | NAT: ${JSON.stringify(room.net)}` +
-        (stats ? ` | relay sessions: ${JSON.stringify(stats.sessions)} pairings: ${JSON.stringify(stats.pairings)}` : ''))
-      clearInterval(timer)
-      // Stay a little so that the others can finish
-      await wait(8000)
-      await room.leave().catch(() => {})
-      process.exit(heard.size >= 2 ? 0 : 1)
+    const stats = room.relayNode?.relay?.stats
+    console.log(`[${name}] ${final ?? (heard.size >= 2 ? 'OK' : 'TIMEOUT')} after ${((Date.now() - t0) / 1000).toFixed(1)} s | peers: ${peers.join(', ')} | heard: ${[...heard].join(', ')} | NAT: ${JSON.stringify(room.net)}` +
+      (stats ? ` | relay sessions: ${JSON.stringify(stats.sessions)} pairings: ${JSON.stringify(stats.pairings)}` : ''))
+  }
+  if (role === 'host') {
+    process.on('SIGTERM', () => { report('END'); process.exit(0) })
+    let said = false
+    for (;;) {
+      await wait(1000)
+      if (!said && heard.size >= 2) { report(); said = true }
     }
   }
+  while (heard.size < 2 && Date.now() - t0 < 90_000) await wait(1000)
+  const ok = heard.size >= 2
+  report()
+  fs.writeFileSync(path.join(dir, `${name}.done`), ok ? 'ok' : 'fail')
+  const deadline = Date.now() + 100_000
+  while (Date.now() < deadline && fs.readdirSync(dir).filter((f) => f.endsWith('.done')).length < 2) await wait(500)
+  await wait(1000)
+  await room.leave().catch(() => {})
+  process.exit(ok ? 0 : 1)
 }

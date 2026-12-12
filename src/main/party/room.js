@@ -13,7 +13,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { newCode, isHostKey } from './code.js'
 import { RelayNode, relayKeyPair, dhtOptions } from './relay.js'
 
-const REFRESH_MS = 10_000 // search again while alone
+const REFRESH_MS = 10_000 // search again while alone, or while a member is out of reach
 
 // Safeguards against a malicious or faulty member
 const MAX_PEERS = 16 // beyond this, new connections are refused
@@ -94,6 +94,7 @@ export class Room extends EventEmitter {
     super()
     this.version = version
     this.peers = new Map() // id -> { id, name, host, ip, conn, version }
+    this.members = new Set() // ids the host says are in the room
     this.announced = false
     this.status = null
     this.t0 = Date.now()
@@ -177,10 +178,12 @@ export class Room extends EventEmitter {
       this.#updateStatus()
     })
 
-    // While alone, force a new announcement and lookup
+    // While alone, or while the host lists members we are not connected to (two guests that
+    // joined at the same moment can each miss the other's announcement), search again
     this.refreshTimer = setInterval(() => {
-      if (this.peers.size > 0) return
-      this.#log('searching again')
+      const missing = [...this.members].filter((id) => id !== this.myId && !this.peers.has(id)).length
+      if (this.peers.size > 0 && missing === 0) return
+      this.#log(missing ? `searching again (${missing} member(s) not reached)` : 'searching again')
       try {
         Promise.resolve(this.discovery.refresh({ client: true, server: true })).catch(() => {})
       } catch {}
@@ -290,6 +293,12 @@ export class Room extends EventEmitter {
     } else if (msg.t === 'net') {
       peer.net = cleanNet(msg)
       this.#electRelay()
+      return
+    } else if (msg.t === 'members') {
+      // Only the host's list counts: it says who is in the room, to find the ones we miss
+      if (peer.host && Array.isArray(msg.ids)) {
+        this.members = new Set(msg.ids.filter((id) => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id)).slice(0, MAX_PEERS))
+      }
       return
     } else if (msg.t === 'relay') {
       // Only the host elects the relay
@@ -419,12 +428,14 @@ export class Room extends EventEmitter {
       ...[...this.peers.values()].map(({ id, name, host, version }) => ({ id, name, host, version, relay: this.relayId === id }))
     ]
     this.emit('peers', list)
+    if (this.host) this.broadcast({ t: 'members', ids: [...this.peers.keys()] })
   }
 
   /** Leaves the room and closes every connection. */
   async leave () {
     clearInterval(this.refreshTimer)
     this.refreshTimer = null
+    this.members = new Set()
     await this.relayNode?.stop()
     this.relayNode = null
     await this.swarm?.destroy()

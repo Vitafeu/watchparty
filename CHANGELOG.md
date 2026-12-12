@@ -26,6 +26,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Linux AppImage: the Chromium sandbox is now on wherever the system allows it (user namespaces); the launcher
   only turns it off on systems without them. Settings > About shows whether it is on.
 
+### Fixed
+- Watch Together: two members who joined at the same moment could stay connected only to the host, never to
+  each other. The host now tells everyone who is in the room, and members keep searching for the ones they miss.
+
+### Developers
+- `scripts/relay-lab.sh` (Linux, root): checks the relay behind simulated strict NATs, with network namespaces
+  and a private DHT (`WATCHPARTY_DHT_BOOTSTRAP`). `--control` checks that the guests cannot connect without it.
+
 ## [0.3.3] - 2026-12-11
 
 ### Changed
