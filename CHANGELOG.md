@@ -3,7 +3,7 @@
 All notable changes to WatchParty. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.4] - 2026-12-1
 
 ### Added
 - Watch Together: a relay for the connections between members behind strict NATs, run by a member with an
