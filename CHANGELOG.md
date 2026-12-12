@@ -3,7 +3,7 @@
 All notable changes to WatchParty. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.4] - 2026-12-12
 
 ### Added
 - Watch Together: a relay for the connections between members behind strict NATs, run by a member with an
@@ -112,6 +112,7 @@ First public release, and the first one that updates itself.
 
 Private development builds.
 
+[0.3.4]: https://github.com/Vitafeu/watchparty/releases/tag/v0.3.4
 [0.3.3]: https://github.com/Vitafeu/watchparty/releases/tag/v0.3.3
 [0.3.2]: https://github.com/Vitafeu/watchparty/releases/tag/v0.3.2
 [0.3.1]: https://github.com/Vitafeu/watchparty/releases/tag/v0.3.1
