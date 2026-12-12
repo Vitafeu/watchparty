@@ -184,6 +184,7 @@ export class DiscordPresence {
     this.lastSent = 0
     this.lastKey = null
     this.lastActivity = null
+    this.state = 'off' // off | unavailable | connecting | connected | not running
 
     const refresh = () => this.#schedule()
     player.on('state', refresh)
@@ -207,9 +208,27 @@ export class DiscordPresence {
     this.#apply()
   }
 
+  /**
+   * @param {string} state New connection state (logged when it changes).
+   */
+  #setState (state) {
+    if (state === this.state) return
+    this.state = state
+    const text = {
+      off: 'off',
+      unavailable: 'unavailable (no application id in this build)',
+      connecting: 'connecting to the Discord app…',
+      connected: 'connected: the activity shows on the profile',
+      'not running': `Discord app not found (not running?), trying again every ${RETRY_MS / 1000} s`
+    }[state]
+    console.log('[discord]', text)
+  }
+
   /** Connects or disconnects after a change of settings, and refreshes the activity. */
   #apply () {
+    if (!DiscordPresence.available) return this.#setState('unavailable')
     if (!this.enabled) {
+      this.#setState('off')
       clearTimeout(this.retryTimer)
       if (this.client) {
         this.client.setActivity(null)
@@ -228,19 +247,27 @@ export class DiscordPresence {
     if (this.connecting || !this.enabled) return
     this.connecting = true
     clearTimeout(this.retryTimer)
+    if (this.state !== 'not running') this.#setState('connecting')
     const client = new DiscordClient(DISCORD_CLIENT_ID)
     try {
       await client.connect()
       this.client = client
+      this.#setState('connected')
       client.on('close', () => {
         if (this.client === client) this.client = null
-        if (this.enabled) this.retryTimer = setTimeout(() => this.#connect(), RETRY_MS)
+        if (!this.enabled) return
+        console.log('[discord] connection to the Discord app closed')
+        this.#setState('not running')
+        this.retryTimer = setTimeout(() => this.#connect(), RETRY_MS)
       })
       this.lastKey = null
       this.#schedule()
     } catch {
       client.close()
-      if (this.enabled) this.retryTimer = setTimeout(() => this.#connect(), RETRY_MS)
+      if (this.enabled) {
+        this.#setState('not running')
+        this.retryTimer = setTimeout(() => this.#connect(), RETRY_MS)
+      }
     } finally {
       this.connecting = false
     }

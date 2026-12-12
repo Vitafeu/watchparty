@@ -79,17 +79,25 @@ function cleanFavorites (list) {
 
 // --- Secret encryption ---
 
+let encryption = null // Promise<boolean>: whether the system can encrypt (asked once)
+
+/** @returns {Promise<boolean>} True if the system keychain can encrypt secrets. */
+function canEncrypt () {
+  encryption ??= safeStorage.isAsyncEncryptionAvailable().catch(() => false)
+  return encryption
+}
+
 /**
  * Encrypts a secret for storage on disk.
  *
  * @param {string} value Secret in clear text.
- * @returns {string|{ enc: string }} Encrypted value (base64), or the clear text if the
+ * @returns {Promise<string|{ enc: string }>} Encrypted value (base64), or the clear text if the
  *   system offers no encryption, or `''` for an empty value.
  */
-function seal (value) {
+async function seal (value) {
   if (!value) return ''
-  if (safeStorage.isEncryptionAvailable()) {
-    return { enc: safeStorage.encryptString(value).toString('base64') }
+  if (await canEncrypt()) {
+    return { enc: (await safeStorage.encryptStringAsync(value)).toString('base64') }
   }
   return value
 }
@@ -98,19 +106,21 @@ function seal (value) {
  * Decrypts a secret read from disk.
  *
  * @param {string|{ enc: string }} value Value written by {@link seal}.
- * @returns {string} Secret in clear text, or `''` if it cannot be decrypted.
+ * @returns {Promise<{ value: string, reseal: boolean }>} Secret in clear text (`''` if it cannot be
+ *   decrypted), and whether it should be encrypted again (the system rotated its key).
  */
-function unseal (value) {
-  if (!value) return ''
-  if (typeof value === 'string') return value
-  if (value.enc && safeStorage.isEncryptionAvailable()) {
+async function unseal (value) {
+  if (!value) return { value: '', reseal: false }
+  if (typeof value === 'string') return { value, reseal: false }
+  if (value.enc && (await canEncrypt())) {
     try {
-      return safeStorage.decryptString(Buffer.from(value.enc, 'base64'))
+      const r = await safeStorage.decryptStringAsync(Buffer.from(value.enc, 'base64'))
+      return { value: r.result, reseal: !!r.shouldReEncrypt }
     } catch {
-      return ''
+      return { value: '', reseal: false }
     }
   }
-  return ''
+  return { value: '', reseal: false }
 }
 
 // --- Validation ---
@@ -159,45 +169,66 @@ export class Settings extends EventEmitter {
     super()
     this.file = path.join(app.getPath('userData'), 'settings.json')
     this.data = defaults()
+    this.writing = Promise.resolve() // writes happen one after the other, in order
   }
 
   /**
-   * Reads the settings from disk, merged over the defaults.
+   * Reads the settings from disk, merged over the defaults (after the app is ready: the
+   * secrets are decrypted with the system keychain).
    *
-   * @returns {this} The instance, for chaining.
+   * @returns {Promise<this>} The instance, for chaining.
    */
-  load () {
+  async load () {
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'))
       const d = defaults()
+      const tmdbKey = await unseal(raw.tmdb?.apiKey)
+      const keys = await Promise.all((raw.sources ?? []).map((s) => unseal(s.apiKey)))
       this.data = {
         ...d,
         ...raw,
         ui: { ...d.ui, ...raw.ui },
-        tmdb: { ...d.tmdb, ...raw.tmdb, apiKey: unseal(raw.tmdb?.apiKey) },
+        tmdb: { ...d.tmdb, ...raw.tmdb, apiKey: tmdbKey.value },
         prefs: { ...d.prefs, ...raw.prefs },
         party: { ...d.party, ...raw.party },
         favorites: cleanFavorites(raw.favorites),
-        sources: (raw.sources ?? []).map((s) => ({ ...s, apiKey: unseal(s.apiKey) }))
+        sources: (raw.sources ?? []).map((s, i) => ({ ...s, apiKey: keys[i].value }))
       }
+      // The keychain changed its key: write the secrets again with the new one
+      if (tmdbKey.reseal || keys.some((k) => k.reseal)) this.#save()
+      console.log(`[settings] loaded | keychain encryption: ${(await canEncrypt()) ? 'yes' : 'no (secrets stored in clear text)'}`)
     } catch (e) {
       if (e.code !== 'ENOENT') console.log('[settings] cannot read the file, using defaults:', e.message)
     }
     return this
   }
 
-  /** Writes the settings to disk (secrets encrypted) and emits `change`. */
+  /** @returns {Promise<void>} Resolves once every pending write is on disk (before quitting). */
+  flush () {
+    return this.writing
+  }
+
+  /**
+   * Emits `change` and writes the settings to disk (secrets encrypted). Writes are queued,
+   * so the file always ends with the latest state.
+   */
   #save () {
+    this.emit('change', this.data)
+    this.writing = this.writing.then(() => this.#write()).catch((e) => console.log('[settings] cannot save:', e.message))
+  }
+
+  /** Writes the current settings, atomically. */
+  async #write () {
+    const data = this.data
     const disk = {
-      ...this.data,
-      tmdb: { ...this.data.tmdb, apiKey: seal(this.data.tmdb.apiKey) },
-      sources: this.data.sources.map((s) => (s.type !== 'html' ? { ...s, apiKey: seal(s.apiKey) } : s))
+      ...data,
+      tmdb: { ...data.tmdb, apiKey: await seal(data.tmdb.apiKey) },
+      sources: await Promise.all(data.sources.map(async (s) => (s.type !== 'html' ? { ...s, apiKey: await seal(s.apiKey) } : s)))
     }
     fs.mkdirSync(path.dirname(this.file), { recursive: true })
     const tmp = this.file + '.tmp'
     fs.writeFileSync(tmp, JSON.stringify(disk, null, 2))
     fs.renameSync(tmp, this.file)
-    this.emit('change', this.data)
   }
 
   /**

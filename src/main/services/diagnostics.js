@@ -10,6 +10,7 @@ import { app, screen } from 'electron'
 import os from 'node:os'
 import util from 'node:util'
 import { redact } from './redact.js'
+import { networkInfo } from '../party/room.js'
 
 const MAX_LINES = 400
 const lines = []
@@ -36,10 +37,10 @@ export function captureLogs () {
 /**
  * Builds the report.
  *
- * @param {{ settings: object, library: object, downloads: object, party: object, updater: object }} ctx Services.
+ * @param {{ settings: object, library: object, downloads: object, party: object, updater: object, discord: object }} ctx Services.
  * @returns {string} Report, already cleaned of private data.
  */
-export function buildDiagnostics ({ settings, library, downloads, party, updater }) {
+export function buildDiagnostics ({ settings, library, downloads, party, updater, discord }) {
   const s = settings.publicView() // (no secret in it)
   const display = screen.getPrimaryDisplay()
   const items = library.list()
@@ -62,6 +63,9 @@ export function buildDiagnostics ({ settings, library, downloads, party, updater
   kv('Preferences', JSON.stringify(s.prefs ?? {}))
   kv('TMDB', s.tmdb?.hasKey ? 'configured' : 'not configured')
   kv('Sources', (s.sources ?? []).map((x) => `${x.type ?? 'site'}${x.enabled === false ? ' (off)' : ''}`).join(', ') || 'none')
+  const net = networkInfo()
+  kv('Network (DHT)', net.ready ? `firewalled ${net.firewalled}, randomized NAT ${net.randomized}${net.randomized ? ' (strict: the room relay may be needed)' : ''}` : 'not ready yet')
+  kv('Discord', discord?.state ?? 'off')
   kv('Library', `${items.length} items, ${items.filter((i) => i.status === 'done').length} ready, ${items.filter((i) => i.status === 'error').length} in error`)
   kv('Downloads', `${downloads.active?.size ?? 0} active`)
   if (snap) {

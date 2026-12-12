@@ -472,6 +472,7 @@ export class Library extends EventEmitter {
     if (this.backfilling || !tmdb.enabled) return 0
     this.backfilling = true
     let n = 0
+    let failed = 0
     try {
       for (const it of [...this.items.values()]) {
         if (!it.meta?.tmdbId || Array.isArray(it.meta.genres)) continue
@@ -481,13 +482,14 @@ export class Library extends EventEmitter {
           await this.upsert(it.infoHash, { meta: { ...it.meta, genres: d.genres ?? [] } })
           n++
         } catch {
-          // offline or unknown id: tried again at the next start
+          failed++ // offline or unknown id: tried again at the next start
         }
         await new Promise((resolve) => setTimeout(resolve, 250))
       }
     } finally {
       this.backfilling = false
     }
+    if (n || failed) console.log(`[library] genres filled in for ${n} item(s)${failed ? `, ${failed} failed (retried at the next start)` : ''}`)
     return n
   }
 

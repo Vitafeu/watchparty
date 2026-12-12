@@ -15,6 +15,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Discord Rich Presence (off by default): what you watch, alone or in Watch Together, on your Discord profile,
   with or without the title. Needs the id of a Discord application (see the README).
 
+### Changed
+- Secrets (TMDB and source API keys) use the asynchronous keychain functions of Electron: the deprecation
+  warnings are gone, and secrets are encrypted again when the system rotates its key. Existing keys are read
+  as before.
+- More useful logs and diagnostic: Discord connection state, network type (firewalled, randomized NAT) from
+  startup, genres filled in.
+
 ### Security
 - Linux AppImage: the Chromium sandbox is now on wherever the system allows it (user namespaces); the launcher
   only turns it off on systems without them. Settings > About shows whether it is on.

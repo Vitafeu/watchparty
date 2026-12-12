@@ -61,8 +61,18 @@ export function warmUp () {
   const dht = getDHT()
   const t0 = Date.now()
   dht.fullyBootstrapped().then(() => {
-    console.log(`[dht] warmed up in ${Date.now() - t0} ms | firewalled: ${dht.firewalled}`)
+    console.log(`[dht] warmed up in ${Date.now() - t0} ms | firewalled: ${dht.firewalled} | randomized NAT: ${dht.randomized}`)
   })
+}
+
+/**
+ * @returns {{ ready: boolean, firewalled: boolean|null, randomized: boolean|null }} Network as the
+ *   DHT sees it (for the diagnostic report).
+ */
+export function networkInfo () {
+  const dht = sharedDHT
+  if (!dht || dht.destroyed) return { ready: false, firewalled: null, randomized: null }
+  return { ready: !!dht.bootstrapped, firewalled: dht.firewalled, randomized: dht.randomized }
 }
 
 /**

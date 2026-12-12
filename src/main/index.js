@@ -133,7 +133,7 @@ app.on('open-url', (e, url) => {
 })
 
 app.whenReady().then(async () => {
-  const settings = new Settings().load()
+  const settings = await new Settings().load()
   setLanguage(settings.get().ui.language)
   settings.on('change', (d) => setLanguage(d.ui.language))
   const library = new Library(settings)
@@ -186,7 +186,8 @@ app.whenReady().then(async () => {
   })
   updates.start()
   // What the user watches, on their Discord profile (if turned on)
-  new DiscordPresence({ settings, player, party, solo, library }).start()
+  const discord = new DiscordPresence({ settings, player, party, solo, library })
+  discord.start()
   // New versions of the app (GitHub releases)
   const updater = new Updater()
   updater.on('change', (s) => send('update', s))
@@ -197,7 +198,7 @@ app.whenReady().then(async () => {
 
   registerIpc({
     settings, library, downloads, sources, tmdb, party, player, history, solo, updates, updater, getWin,
-    diagnostics: () => buildDiagnostics({ settings, library, downloads, party, updater }),
+    diagnostics: () => buildDiagnostics({ settings, library, downloads, party, updater, discord }),
     // The interface takes the invitation once (it only prefills the code: joining stays a click)
     takeInvite: () => {
       const c = pendingInvite
@@ -219,12 +220,23 @@ app.whenReady().then(async () => {
     genresTimer = setTimeout(() => library.backfillGenres(tmdb).catch(() => {}), 20_000)
   })
 
+  let quitting = false
   app.on('before-quit', () => {
+    if (quitting) return // (again after the settings were written, see will-quit)
+    quitting = true
     history.commit()
     history.flush()
     player.quit()
     party.leave().catch(() => {})
     downloads.destroy().catch(() => {})
+  })
+  // Settings are written asynchronously (encryption of the secrets): wait for the last write
+  let settingsFlushed = false
+  app.on('will-quit', (e) => {
+    if (settingsFlushed) return
+    settingsFlushed = true
+    e.preventDefault()
+    Promise.race([settings.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]).finally(() => app.quit())
   })
 })
 
