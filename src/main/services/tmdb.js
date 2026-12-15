@@ -22,6 +22,28 @@ const safePath = (p) => (typeof p === 'string' && PATH_RE.test(p) ? p : null)
  * @param {*} d Date such as `2024-05-17`.
  * @returns {number|null} Year, or null.
  */
+/**
+ * Other titles of a movie or series (other countries, former titles, "House M.D."…),
+ * used to recognize its releases.
+ *
+ * @param {*} list `alternative_titles` of TMDB (`titles` for a movie, `results` for a series).
+ * @returns {string[]} Unique titles, at most 40.
+ */
+export function aliasesOf (list) {
+  if (!Array.isArray(list)) return []
+  const seen = new Set()
+  const out = []
+  for (const x of list) {
+    const title = typeof x?.title === 'string' ? x.title.trim().slice(0, 200) : ''
+    const key = title.toLowerCase()
+    if (!title || seen.has(key)) continue
+    seen.add(key)
+    out.push(title)
+    if (out.length >= 40) break
+  }
+  return out
+}
+
 const yearOf = (d) => (typeof d === 'string' && /^\d{4}/.test(d) ? parseInt(d.slice(0, 4), 10) : null)
 
 /**
@@ -158,14 +180,15 @@ export class Tmdb {
    * Full movie page: details, director, cast and recommendations.
    *
    * @param {number} id TMDB id.
-   * @returns {Promise<object>} Movie with `imdbId`, `runtime`, `genres`, `tagline`, `director`, `cast`, `recommendations`.
+   * @returns {Promise<object>} Movie with `aliases`, `imdbId`, `runtime`, `genres`, `tagline`, `director`, `cast`, `recommendations`.
    * @throws {Error} If the id is invalid.
    */
   async movie (id) {
     if (!Number.isInteger(id) || id <= 0) throw new Error(t('err.invalidMovie'))
-    const m = await this.#get(`/movie/${id}`, { append_to_response: 'credits,recommendations' })
+    const m = await this.#get(`/movie/${id}`, { append_to_response: 'credits,recommendations,alternative_titles' })
     return {
       ...mapMovie(m),
+      aliases: aliasesOf(m.alternative_titles?.titles),
       imdbId: typeof m.imdb_id === 'string' && /^tt\d+$/.test(m.imdb_id) ? m.imdb_id : null,
       runtime: m.runtime ?? null,
       genres: (m.genres ?? []).map((g) => g.name),
@@ -180,15 +203,16 @@ export class Tmdb {
    * Full series page: details, creators, seasons, cast and recommendations.
    *
    * @param {number} id TMDB id of the series.
-   * @returns {Promise<object>} Series with `imdbId`, `genres`, `tagline`, `creators`, `seasons`, `cast`, `recommendations`.
+   * @returns {Promise<object>} Series with `aliases`, `imdbId`, `genres`, `tagline`, `creators`, `seasons`, `cast`, `recommendations`.
    * @throws {Error} If the id is invalid.
    */
   async show (id) {
     if (!Number.isInteger(id) || id <= 0) throw new Error(t('err.invalidMovie'))
-    const m = await this.#get(`/tv/${id}`, { append_to_response: 'credits,recommendations,external_ids' })
+    const m = await this.#get(`/tv/${id}`, { append_to_response: 'credits,recommendations,external_ids,alternative_titles' })
     const imdb = m.external_ids?.imdb_id
     return {
       ...mapMovie(m, 'tv'),
+      aliases: aliasesOf(m.alternative_titles?.results),
       imdbId: typeof imdb === 'string' && /^tt\d+$/.test(imdb) ? imdb : null,
       runtime: Array.isArray(m.episode_run_time) && m.episode_run_time.length ? m.episode_run_time[0] : null,
       genres: (m.genres ?? []).map((g) => g.name),

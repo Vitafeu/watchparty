@@ -93,3 +93,37 @@ test('series: an episode only matches that episode, a season only its packs', ()
   const ranked = rankReleases([rel('Dark.S02.1080p.WEB', 50, 12)], { show, want: season, screen: { width: 1920, height: 1080 }, prefs: { maxSizeGB: 4 } })
   assert.ok(ranked.best)
 })
+
+test('titles: the release title must be the title, not merely contain it', () => {
+  // TMDB: "Dr House" in French, "House" in original, "House M.D." as an alternative title
+  const house = { title: 'Dr House', originalTitle: 'House', aliases: ['House M.D.', 'Doctor House'] }
+  const ep = { season: 1, episode: 1 }
+  assert.ok(matchesShow(rel('House.S01E01.1080p.WEB-DL', 10, 1), house, ep))
+  assert.ok(matchesShow(rel('Dr.House.S01E01.FRENCH.720p.HDTV', 10, 1), house, ep))
+  assert.ok(matchesShow(rel('House.M.D.S01E01.720p.BluRay', 10, 1), house, ep))
+  assert.ok(matchesShow(rel('House MD S01E01 1080p', 10, 1), house, ep))
+  assert.ok(matchesShow(rel('Dr House - House MD S01E01 MULTi 1080p', 10, 1), house, ep))
+  assert.ok(matchesShow(rel('House.2004.S01E01.1080p', 10, 1), house, ep))
+  assert.ok(!matchesShow(rel('House.of.the.Dragon.S01E01.1080p.WEB', 10, 1), house, ep))
+  assert.ok(!matchesShow(rel('House.of.Cards.S01E01.1080p', 10, 1), house, ep))
+  assert.ok(!matchesShow(rel('The.Haunting.of.Hill.House.S01E01.1080p', 10, 1), house, ep))
+  assert.ok(!matchesShow(rel('Tiny.House.Nation.S01E01.720p', 10, 1), house, ep))
+
+  // Articles, country tags, initials, site prefixes
+  const office = { title: 'The Office', originalTitle: 'The Office' }
+  assert.ok(matchesShow(rel('The.Office.US.S02E01.1080p', 10, 1), office, { season: 2, episode: 1 }))
+  assert.ok(matchesShow(rel('Office.S02E01.720p', 10, 1), office, { season: 2, episode: 1 }))
+  const shield = { title: "Marvel's Agents of S.H.I.E.L.D.", originalTitle: "Marvel's Agents of S.H.I.E.L.D.", aliases: ['Agents of S.H.I.E.L.D.'] }
+  assert.ok(matchesShow(rel('Agents.of.S.H.I.E.L.D.S01E01.1080p', 10, 1), shield, ep))
+  assert.ok(matchesShow(rel('www.Torrent9.com - House S01E01 FRENCH', 10, 1), house, ep))
+
+  // Movies: same rule, the year still counts
+  const matrix = { title: 'Matrix', originalTitle: 'The Matrix', year: 1999 }
+  assert.ok(matchesMovie(rel('The.Matrix.1999.1080p.BluRay', 1, 1), matrix))
+  assert.ok(matchesMovie(rel('Matrix.1999.MULTi.1080p', 1, 1), matrix))
+  assert.ok(!matchesMovie(rel('The.Matrix.Reloaded.2003.1080p', 1, 1), matrix))
+  assert.ok(!matchesMovie(rel('The.Matrix.Resurrections.2021.1080p', 1, 1), matrix))
+  const br = { title: 'Blade Runner 2049', originalTitle: 'Blade Runner 2049', year: 2017 }
+  assert.ok(matchesMovie(rel('Blade.Runner.2049.2017.2160p.UHD', 1, 1), br))
+  assert.ok(!matchesMovie(rel('Blade.Runner.1982.Final.Cut.1080p', 1, 1), br))
+})

@@ -3,6 +3,14 @@
 All notable changes to WatchParty. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Releases of a series or movie with a short title no longer include other titles that contain it: "House"
+  (Dr House) no longer finds House of the Dragon or House of Cards. The title of the release must now be the
+  title of the series or movie, its original title, or one of its other titles on TMDB ("House M.D."); leading
+  articles, a year or a country tag ("The Office US") and initials ("S.H.I.E.L.D.") are still recognized.
+
 ## [0.3.4] - 2026-12-12
 
 ### Added

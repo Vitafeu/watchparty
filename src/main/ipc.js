@@ -59,7 +59,9 @@ function movieArg (m = {}) {
     backdropPath: typeof m.backdropPath === 'string' ? m.backdropPath.slice(0, 100) : null,
     rating: typeof m.rating === 'number' ? m.rating : null,
     mediaType: m.mediaType === 'tv' ? 'tv' : 'movie',
-    genres: Array.isArray(m.genres) ? m.genres.filter((g) => typeof g === 'string').slice(0, 8).map((g) => g.slice(0, 40)) : null
+    genres: Array.isArray(m.genres) ? m.genres.filter((g) => typeof g === 'string').slice(0, 8).map((g) => g.slice(0, 40)) : null,
+    // Other titles (TMDB), to recognize the releases
+    aliases: Array.isArray(m.aliases) ? m.aliases.filter((a) => typeof a === 'string').slice(0, 40).map((a) => a.slice(0, 200)) : []
   }
 }
 

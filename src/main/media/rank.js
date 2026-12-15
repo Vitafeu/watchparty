@@ -5,7 +5,7 @@
  * Pure module, tested in `test/rank.test.js`.
  */
 
-import { RESOLUTIONS, normalizeTitle } from './release.js'
+import { RESOLUTIONS, normalizeTitle, parseRelease } from './release.js'
 
 const GB = 1024 ** 3
 
@@ -39,44 +39,80 @@ export function targetResolution (screen, resolution = 'auto') {
   return RESOLUTIONS.includes(r) ? r : screenClass(screen)
 }
 
+// Leading articles, ignored on both sides ("The Matrix" = "Matrix")
+const ARTICLE = /^(the|a|an|le|la|les|l|un|une|der|die|das|el|los|las|il|lo|gli)\s+/
+// Tags releases add after a title: year, country of a remake ("The Office US")
+const TAIL = /\s+((19|20)\d\d|us|usa|uk|au|ca|nz|fr|be|de|es|it)$/
+
 /**
- * Does the release match the movie? The title (or original title) must appear in full,
+ * Comparison key of a title: normalized, without a leading article, initials joined
+ * ("House M.D." = "House MD"), and without a trailing year or country.
+ *
+ * @param {string} s Title.
+ * @returns {string} Key (empty if nothing is left).
+ */
+function titleKey (s) {
+  let k = normalizeTitle(s)
+    .replace(/^www \S+ [a-z]{2,4} /, '') // "www.site.com - " prefixes
+    .replace(/\b([a-z0-9]) (?=[a-z0-9]\b)/g, '$1') // "m d" -> "md", "s h i e l d" -> "shield"
+  k = k.replace(ARTICLE, '')
+  for (let prev = ''; prev !== k;) { prev = k; k = k.replace(TAIL, '') }
+  return k.trim()
+}
+
+/**
+ * Does the title of the release name the movie or the series? The title of the release
+ * (the words before the year, the episode or the first technical marker) must be one of
+ * the known titles, not merely contain it: "House" must not take "House of the Dragon".
+ * A release that gives two titles ("Dr House - House MD", "X AKA Y") matches on either.
+ *
+ * @param {{ name: string, parsed?: object }} release Release.
+ * @param {{ title?: string, originalTitle?: string, aliases?: string[] }} media Movie or series.
+ * @returns {boolean} True if the release names it.
+ */
+export function titleMatches (release, media) {
+  const known = new Set(
+    [media.title, media.originalTitle, ...(Array.isArray(media.aliases) ? media.aliases : [])]
+      .filter((t) => typeof t === 'string')
+      .map(titleKey)
+      .filter(Boolean)
+  )
+  if (!known.size) return false
+  const title = release.parsed?.title ?? parseRelease(release.name).title
+  const parts = [title, ...String(title).split(/\s+(?:[-–|/]|aka)\s+/i)]
+  return parts.some((p) => known.has(titleKey(p)))
+}
+
+/**
+ * Does the release match the movie? Its title must be the movie's (see `titleMatches`),
  * and the year, when given, must be within one year.
  *
  * @param {{ name: string, parsed?: object }} release Release.
- * @param {{ title?: string, originalTitle?: string, year?: number|null }|null} movie Movie, or null for a free search.
+ * @param {{ title?: string, originalTitle?: string, aliases?: string[], year?: number|null }|null} movie Movie, or null for a free search.
  * @returns {boolean} True if it matches (always true without a movie).
  */
 export function matchesMovie (release, movie) {
   if (!movie) return true
-  const name = ' ' + normalizeTitle(release.name) + ' '
-  const titles = [movie.title, movie.originalTitle]
-    .filter(Boolean)
-    .map(normalizeTitle)
-    .filter((t) => t.length > 0)
-  const titleOk = titles.some((t) => name.includes(' ' + t + ' '))
-  if (!titleOk) return false
+  if (!titleMatches(release, movie)) return false
   const y = release.parsed?.year
   if (y && movie.year && Math.abs(y - movie.year) > 1) return false
   return true
 }
 
 /**
- * Does the release match the wanted episode or season of a series? The series title
- * must appear in full, then:
+ * Does the release match the wanted episode or season of a series? Its title must be the
+ * series' (see `titleMatches`), then:
  * - for an episode: same season, the episode is in the release's range, and it is not a pack;
  * - for a season: a pack covering that season (or a pack of the whole series).
  *
  * @param {{ name: string, parsed?: object }} release Release.
- * @param {{ title?: string, originalTitle?: string }} show Series.
+ * @param {{ title?: string, originalTitle?: string, aliases?: string[] }} show Series.
  * @param {{ season: number, episode?: number|null }} want Wanted season, and episode if any.
  * @returns {boolean} True if it matches.
  */
 export function matchesShow (release, show, want) {
-  const name = ' ' + normalizeTitle(release.name) + ' '
-  const titles = [show.title, show.originalTitle].filter(Boolean).map(normalizeTitle).filter((t) => t.length > 0)
-  if (!titles.some((t) => name.includes(' ' + t + ' '))) return false
-  const p = release.parsed ?? {}
+  if (!titleMatches(release, show)) return false
+  const p = release.parsed ?? parseRelease(release.name)
   if (want.episode) {
     if (p.pack || p.season !== want.season || !p.episode) return false
     return want.episode >= p.episode && want.episode <= (p.episodeEnd ?? p.episode)
