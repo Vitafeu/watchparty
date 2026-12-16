@@ -3,7 +3,17 @@
 All notable changes to WatchParty. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.5] - 2026-12-16
+
+### Changed
+- Watch Together: the copied invitation is now an https link, clickable in Discord, WhatsApp and the like. It
+  opens a small page that launches WatchParty on the room, with the code and a download link as fallbacks. The
+  room code stays in the part of the link that is never sent to a server. Pasting a whole link in the code
+  field also works.
+- Watch Together: an invitation link now joins the room right away, without checking the code and clicking
+  Join. If you are already in another room, you are asked to leave it first.
+- Updates: the first check for a new version of the app runs 2 seconds after launch, and the check for new
+  episodes of the series in My list 10 seconds after launch.
 
 ### Fixed
 - Releases of a series or movie with a short title no longer include other titles that contain it: "House"
@@ -33,15 +43,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ### Security
 - Linux AppImage: the Chromium sandbox is now on wherever the system allows it (user namespaces); the launcher
   only turns it off on systems without them. Settings > About shows whether it is on.
-
-### Changed
-- Watch Together: the copied invitation is now an https link, clickable in Discord, WhatsApp and the like. It
-  opens a small page that launches WatchParty on the room, with the code and a download link as fallbacks. The
-  room code stays in the part of the link that is never sent to a server. Pasting a whole link in the code
-  field also works.
-- Watch Together: an invitation link now joins the room right away, without checking the code and clicking
-  Join. If you are already in another room, you are asked to leave it first.
-- Updates: the first check for a new version runs 2 seconds after launch.
 
 ### Fixed
 - Watch Together: two members who joined at the same moment could stay connected only to the host, never to
@@ -122,6 +123,7 @@ First public release, and the first one that updates itself.
 
 Private development builds.
 
+[0.3.5]: https://github.com/Vitafeu/watchparty/releases/tag/v0.3.5
 [0.3.4]: https://github.com/Vitafeu/watchparty/releases/tag/v0.3.4
 [0.3.3]: https://github.com/Vitafeu/watchparty/releases/tag/v0.3.3
 [0.3.2]: https://github.com/Vitafeu/watchparty/releases/tag/v0.3.2
